@@ -56,12 +56,12 @@ The GitHub Actions workflow runs formatting, lint, unit coverage, dependency
 audit, both API-selection E2E modes, and a production build. SAST and
 secret-history scanning are not configured.
 
-To run the suite without reusing the local services, choose unused ports and use the isolated in-memory database:
+Browser tests default to the isolated ports 5703 (UI) and 5704 (API), never the 5701/5702 ports of a running local
+app, and the API they start always uses its own in-memory database. A server that is already listening is reused
+only when you set `RETAILPULSE_E2E_REUSE=true` explicitly. Override the ports with `RETAILPULSE_FRONTEND_PORT` and
+`RETAILPULSE_API_PORT`:
 
 ```sh
-RETAILPULSE_E2E_ISOLATED=true \
-RETAILPULSE_FRONTEND_PORT=5703 \
-RETAILPULSE_API_PORT=5704 \
 npm run test:e2e
 ```
 

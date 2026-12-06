@@ -10,7 +10,6 @@ const environment = {
   ...process.env,
   RETAILPULSE_FRONTEND_PORT: frontendPort,
   RETAILPULSE_API_PORT: apiPort,
-  RETAILPULSE_E2E_ISOLATED: process.env.RETAILPULSE_E2E_ISOLATED ?? "true",
   VITE_IS_MOCK: isMock,
   VITE_MOCK_API_BASE_URL:
     process.env.VITE_MOCK_API_BASE_URL ??
