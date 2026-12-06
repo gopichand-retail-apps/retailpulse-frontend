@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { resolveApiBaseUrl } from '../config';
 import { copy, nestedCopy } from './presentation';
+import { getAccessToken, reportSessionRejected } from './session';
 import {
   activityListSchema,
   alertSchema,
@@ -9,6 +10,9 @@ import {
   productDetailSchema,
   productsSchema,
   contentModelSchema,
+  healthSchema,
+  meSchema,
+  signInResultSchema,
   storeDetailSchema,
   storesSchema,
   toPublicModel,
@@ -26,17 +30,27 @@ import type {
 export class ApiError extends Error {
   readonly status: number;
   readonly requestId: string | null;
+  readonly code: string | null;
 
-  constructor(message: string, status: number, requestId: string | null = null) {
+  constructor(message: string, status: number, requestId: string | null = null, code: string | null = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.requestId = requestId;
+    this.code = code;
   }
 }
 
 const errorCopyByCode: Readonly<Record<string, string>> = {
   ORIGIN_NOT_ALLOWED: 'originNotAllowed',
+  HOST_NOT_ALLOWED: 'hostNotAllowed',
+  AUTH_REQUIRED: 'authRequired',
+  SESSION_EXPIRED: 'sessionExpired',
+  SIGN_IN_FAILED: 'signInFailed',
+  SIGN_IN_THROTTLED: 'signInThrottled',
+  NO_PROFILES_CONFIGURED: 'noProfilesConfigured',
+  INVALID_SIGN_IN: 'invalidRequest',
+  FORBIDDEN: 'forbidden',
   INVALID_RANGE: 'invalidRequest',
   INVALID_CATEGORY: 'invalidRequest',
   INVALID_SORT: 'invalidRequest',
@@ -66,34 +80,63 @@ function buildUrl(model: PublicModel, path: string, filters?: SalesFilters): URL
   return url;
 }
 
+interface RequestOptions {
+  filters?: SalesFilters;
+  signal?: AbortSignal;
+  method?: string;
+  headers?: HeadersInit;
+  body?: string;
+  /** Sign-in is the one call that never carries a token. */
+  anonymous?: boolean;
+}
+
+/** The bearer header for the current session, and the token it names, so a late reply can be matched to it. */
+function authorization(anonymous = false): { token: string | null; headers: Record<string, string> } {
+  const token = anonymous ? null : getAccessToken();
+  return { token, headers: token ? { Authorization: `Bearer ${token}` } : {} };
+}
+
+/** The stable code of an error reply; `null` when the body is not JSON at all. */
+async function readErrorCode(response: Response): Promise<string | null> {
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    return null;
+  }
+  const parsed = z.object({ error: z.object({ code: z.string().min(1) }) }).safeParse(payload);
+  return parsed.success ? parsed.data.error.code : 'UNKNOWN_API_ERROR';
+}
+
+/** A 401 on a request that carried the current token ends that session; any other 401 is just an error. */
+function refuse(model: PublicModel, response: Response, code: string | null, token: string | null): ApiError {
+  const requestId = response.headers.get('x-request-id');
+  if (code === null) return new ApiError(copy(model, 'apiRequestError'), response.status, requestId);
+  if (response.status === 401 && token !== null && (code === 'AUTH_REQUIRED' || code === 'SESSION_EXPIRED')) {
+    reportSessionRejected(token, code);
+  }
+  return new ApiError(apiErrorCopy(model, code), response.status, requestId, code);
+}
+
 async function requestData<T extends z.ZodType>(
   model: PublicModel,
   path: string,
   schema: T,
-  options: {
-    filters?: SalesFilters;
-    signal?: AbortSignal;
-    method?: string;
-    headers?: HeadersInit;
-    body?: string;
-  } = {},
+  options: RequestOptions = {},
 ): Promise<z.infer<T>> {
+  const { token, headers } = authorization(options.anonymous);
   const response = await fetch(buildUrl(model, path, options.filters), {
     method: options.method ?? 'GET',
-    headers: options.headers,
+    headers: { ...headers, ...(options.headers as Record<string, string> | undefined) },
     body: options.body,
     signal: options.signal,
   });
+  if (!response.ok) throw refuse(model, response, await readErrorCode(response), token);
   let payload: unknown;
   try {
     payload = await response.json();
   } catch {
     throw new ApiError(copy(model, 'apiRequestError'), response.status, response.headers.get('x-request-id'));
-  }
-  if (!response.ok) {
-    const responseError = z.object({ error: z.object({ code: z.string().min(1) }) }).safeParse(payload);
-    const errorCode = responseError.success ? responseError.data.error.code : 'UNKNOWN_API_ERROR';
-    throw new ApiError(apiErrorCopy(model, errorCode), response.status, response.headers.get('x-request-id'));
   }
   const responseData = typeof payload === 'object' && payload !== null && 'data' in payload ? payload.data : undefined;
   const parsedData = schema.safeParse(responseData);
@@ -117,13 +160,28 @@ export async function loadModel(signal?: AbortSignal): Promise<PublicModel> {
 }
 
 export function getHealth(model: PublicModel, signal?: AbortSignal) {
-  const schema = z.object({
-    status: z.string(),
-    service: z.string(),
-    storage: z.string(),
-    application: z.string(),
+  return requestData(model, '/health', healthSchema, { signal });
+}
+
+export function signIn(model: PublicModel, credentials: { profileId: string; passphrase: string }) {
+  return requestData(model, '/session', signInResultSchema, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(credentials),
+    anonymous: true,
   });
-  return requestData(model, '/health', schema, { signal });
+}
+
+export function getMe(model: PublicModel, signal?: AbortSignal) {
+  return requestData(model, '/me', meSchema, { signal });
+}
+
+/** Revokes the current session on the server. The caller discards the token whether or not this succeeds. */
+export async function signOut(model: PublicModel): Promise<void> {
+  const { token, headers } = authorization();
+  const response = await fetch(buildUrl(model, '/session'), { method: 'DELETE', headers });
+  if (response.status === 204) return;
+  throw refuse(model, response, await readErrorCode(response), token);
 }
 
 export function getDashboard(model: PublicModel, filters: SalesFilters, signal?: AbortSignal) {
@@ -195,9 +253,14 @@ export function getActivity(model: PublicModel, signal?: AbortSignal) {
 }
 
 export async function exportReport(model: PublicModel, filters: SalesFilters): Promise<Blob> {
-  const response = await fetch(buildUrl(model, '/reports/export', filters));
+  const { token, headers } = authorization();
+  const response = await fetch(buildUrl(model, '/reports/export', filters), { headers });
   if (!response.ok) {
-    throw new ApiError(copy(model, 'exportFailure'), response.status, response.headers.get('x-request-id'));
+    const code = await readErrorCode(response);
+    const refusal = refuse(model, response, code, token);
+    const isSessionError = response.status === 401 || response.status === 403;
+    if (isSessionError) throw refusal;
+    throw new ApiError(copy(model, 'exportFailure'), response.status, refusal.requestId, code);
   }
   return response.blob();
 }

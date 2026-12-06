@@ -83,6 +83,7 @@ describe('RetailPulse API client', () => {
           service: 'retailpulse-api',
           storage: 'sqlite',
           application: 'RetailPulse',
+          profilesConfigured: true,
         });
       }
       if (path.endsWith('/dashboard')) return jsonResponse(dashboard);

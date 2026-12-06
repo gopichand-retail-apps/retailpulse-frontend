@@ -1,5 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
-import { resolveE2eSettings } from './playwright.settings';
+import { generatePassphrase, resolveE2eSettings } from './playwright.settings';
+
+// The Playwright config runs in Node. This project has no Node type definitions, so the one global it uses is
+// declared here; the declaration is module-scoped and does not clash with a real one.
+declare const process: { env: Record<string, string | undefined> };
+
+// A synthetic passphrase for this run only. The API seeds its demo profiles with it and the specs type it into the
+// sign-in form. A caller can supply their own (for example when reusing a server they started); it is never logged.
+const demoPassphrase = (process.env.RETAILPULSE_DEMO_PASSPHRASE ??= generatePassphrase());
 
 const isContinuousIntegration = Boolean(process.env.CI);
 const { frontendPort, apiPort, frontendUrl, apiUrl, reuseExistingServer } = resolveE2eSettings(process.env);
@@ -36,6 +44,7 @@ export default defineConfig({
         // These flows exercise populated reports, so they opt in to synthetic fixtures. A fresh install is
         // empty by default; playwright.empty.config.ts covers that case.
         RETAILPULSE_PROFILE: 'demo',
+        RETAILPULSE_DEMO_PASSPHRASE: demoPassphrase,
       },
     },
     {

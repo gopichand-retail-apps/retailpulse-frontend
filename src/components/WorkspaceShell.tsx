@@ -8,6 +8,7 @@ import {
   Moon,
   PackageSearch,
   RefreshCw,
+  LogOut,
   Settings2,
   Store,
   Sun,
@@ -19,7 +20,15 @@ import type { LucideIcon } from 'lucide-react';
 import { isMock } from '../config';
 import { APP_VERSION } from '../app-version';
 import { copy, timestamp } from '../lib/presentation';
-import type { AlertRule, DashboardData, PublicModel, StoreOption, ThemeMode, WorkspaceView } from '../lib/types';
+import type {
+  AlertRule,
+  DashboardData,
+  PublicModel,
+  StoreOption,
+  Subject,
+  ThemeMode,
+  WorkspaceView,
+} from '../lib/types';
 import { SourceBanner } from './SourceStatus';
 import { LoadingState } from './WorkspaceContent';
 
@@ -34,6 +43,7 @@ const navigationIcons: Record<string, LucideIcon> = {
 
 interface WorkspaceShellProps {
   model: PublicModel;
+  subject: Subject;
   activeView: WorkspaceView;
   navigationOpen: boolean;
   offline: boolean;
@@ -61,6 +71,7 @@ interface WorkspaceShellProps {
   onRefresh: () => void;
   onAddSales: () => void;
   onDownloadReport: () => void;
+  onSignOut: () => void;
   onRangeChange: (rangeId: string) => void;
   onStoreFilterChange: (storeId: string) => void;
   onCategoryFilterChange: (category: string) => void;
@@ -87,7 +98,9 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
         navigationOpen={navigationOpen}
         apiReady={props.apiReady}
         alerts={props.alerts}
+        subject={props.subject}
         onNavigate={props.onNavigate}
+        onSignOut={props.onSignOut}
       />
       <div className="workspace-main">
         <WorkspaceTopbar
@@ -107,6 +120,7 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
             dataLoading={props.dataLoading}
             busyAction={props.busyAction}
             ingestUnconfirmed={props.ingestUnconfirmed}
+            subject={props.subject}
             sampleSalesAvailable={props.dashboard?.source.profile !== 'empty'}
             hasDashboard={props.dashboard !== null}
             onRefresh={props.onRefresh}
@@ -154,8 +168,13 @@ function WorkspaceSidebar({
   navigationOpen,
   apiReady,
   alerts,
+  subject,
   onNavigate,
-}: Pick<WorkspaceShellProps, 'model' | 'activeView' | 'navigationOpen' | 'apiReady' | 'alerts' | 'onNavigate'>) {
+  onSignOut,
+}: Pick<
+  WorkspaceShellProps,
+  'model' | 'activeView' | 'navigationOpen' | 'apiReady' | 'alerts' | 'subject' | 'onNavigate' | 'onSignOut'
+>) {
   return (
     <aside className={navigationOpen ? 'sidebar is-open' : 'sidebar'}>
       <div className="brand-lockup">
@@ -188,20 +207,36 @@ function WorkspaceSidebar({
         </div>
         <div className="profile-row">
           <span className="profile-avatar" aria-hidden="true">
-            {copy(model, 'userInitials')}
+            {initials(subject.name)}
           </span>
           <span className="profile-copy">
             <small>
               {copy(model, 'releaseVersion')} {APP_VERSION}
             </small>
-            <strong>{copy(model, 'userName')}</strong>
-            <small>{copy(model, 'userRole')}</small>
+            <strong>{subject.name}</strong>
+            <small>{copy(model, subject.role === 'owner' ? 'roleOwner' : 'roleManager')}</small>
           </span>
-          <Settings2 size={16} aria-hidden="true" />
+          <button
+            type="button"
+            className="icon-button sign-out-button"
+            aria-label={copy(model, 'signOut')}
+            title={copy(model, 'signOut')}
+            onClick={onSignOut}
+          >
+            <LogOut size={16} aria-hidden="true" />
+          </button>
         </div>
       </div>
     </aside>
   );
+}
+
+function initials(name: string): string {
+  const letters = name
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase());
+  return (letters.length > 1 ? letters[0]! + letters[letters.length - 1]! : (letters[0] ?? '')).slice(0, 2);
 }
 
 function NavigationItem({
@@ -288,6 +323,7 @@ function WorkspacePageHeading({
   dataLoading,
   busyAction,
   ingestUnconfirmed,
+  subject,
   sampleSalesAvailable,
   hasDashboard,
   onRefresh,
@@ -300,6 +336,7 @@ function WorkspacePageHeading({
   dataLoading: boolean;
   busyAction: WorkspaceShellProps['busyAction'];
   ingestUnconfirmed: boolean;
+  subject: Subject;
   sampleSalesAvailable: boolean;
   hasDashboard: boolean;
   onRefresh: () => void;
@@ -310,7 +347,7 @@ function WorkspacePageHeading({
     <div className="page-heading-row">
       <div className="page-heading-copy">
         <span className="page-eyebrow">
-          {copy(model, 'greeting')}, {copy(model, 'userName')}
+          {copy(model, 'greeting')}, {subject.name}
         </span>
         <h1>{pageTitle}</h1>
         <p>{pageDescription}</p>
@@ -330,8 +367,8 @@ function WorkspacePageHeading({
           type="button"
           className="button button-secondary"
           onClick={onAddSales}
-          disabled={busyAction !== null || !sampleSalesAvailable}
-          title={sampleSalesAvailable ? undefined : copy(model, 'ingestUnavailable')}
+          disabled={busyAction !== null || !sampleSalesAvailable || !subject.capabilities.ingest}
+          title={ingestHint(model, subject, sampleSalesAvailable)}
         >
           <Upload size={15} aria-hidden="true" />
           {copy(model, ingestUnconfirmed ? 'ingestRetry' : 'ingest')}
@@ -348,6 +385,11 @@ function WorkspacePageHeading({
       </div>
     </div>
   );
+}
+
+function ingestHint(model: PublicModel, subject: Subject, sampleSalesAvailable: boolean): string | undefined {
+  if (!subject.capabilities.ingest) return copy(model, 'ingestOwnerOnly');
+  return sampleSalesAvailable ? undefined : copy(model, 'ingestUnavailable');
 }
 
 function ReportFilters({

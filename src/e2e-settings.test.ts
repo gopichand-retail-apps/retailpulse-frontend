@@ -1,9 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { resolveE2eSettings } from '../playwright.settings';
+import { generatePassphrase, resolveE2eSettings } from '../playwright.settings';
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetModules();
+});
+
+describe('browser test passphrase', () => {
+  it('is long, URL-safe and different on every run', () => {
+    const first = generatePassphrase();
+
+    expect(first).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(generatePassphrase()).not.toBe(first);
+  });
 });
 
 describe('browser test settings (RP-R1)', () => {
@@ -59,5 +68,7 @@ describe('browser test settings (RP-R1)', () => {
     expect(api?.reuseExistingServer).toBe(false);
     expect(frontend?.reuseExistingServer).toBe(false);
     expect(api?.env?.RETAILPULSE_DB_PATH).toBe(':memory:');
+    // The demo profiles are seeded with a generated per-run passphrase, never a fixed string in the repository.
+    expect(api?.env?.RETAILPULSE_DEMO_PASSPHRASE).toMatch(/^[\w-]{20,}$/);
   });
 });

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
+import { openWorkspace, reloadAndSignIn, signIn } from './sign-in';
 
 const appTitle = 'Sales overview';
 const frontendPort = process.env.RETAILPULSE_FRONTEND_PORT ?? '5701';
@@ -8,9 +9,7 @@ const apiBaseUrl = `http://127.0.0.1:${apiPort}/api/v1`;
 const expectedDataMode = process.env.VITE_IS_MOCK === 'false' ? 'live' : 'mock';
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: appTitle, level: 1 })).toBeVisible();
-  await expect(page.locator('.app-shell')).toHaveAttribute('data-mode', expectedDataMode);
+  await openWorkspace(page, appTitle, expectedDataMode);
 });
 
 test('Flow 1: opens the analytics workspace with live report data', async ({ page }) => {
@@ -19,16 +18,36 @@ test('Flow 1: opens the analytics workspace with live report data', async ({ pag
   await expect(page.getByText('Connected').first()).toBeVisible();
 });
 
-test('localhost frontend origin can load the API-backed workspace', async ({ page }) => {
+test('localhost frontend origin can sign in and load the API-backed workspace', async ({ page }) => {
   await page.goto(`http://localhost:${frontendPort}/`);
+  const dashboardResponse = page.waitForResponse(
+    (response) => response.url().startsWith(apiBaseUrl) && response.url().includes('/dashboard'),
+  );
+  await signIn(page);
   await expect(page.getByRole('heading', { name: appTitle, level: 1 })).toBeVisible();
   await expect(page.getByText('Connected').first()).toBeVisible();
-  const dashboardStatus = await page.evaluate(async (url: string) => {
-    const response = await fetch(url);
-    return response.status;
-  }, `${apiBaseUrl}/dashboard?days=30`);
 
-  expect(dashboardStatus).toBe(200);
+  expect((await dashboardResponse).status()).toBe(200);
+});
+
+test('an unauthenticated request to the API is refused', async ({ request }) => {
+  const response = await request.get(`${apiBaseUrl}/dashboard?days=30`);
+
+  expect(response.status()).toBe(401);
+  expect((await response.json()).error.code).toBe('AUTH_REQUIRED');
+});
+
+test('a wrong passphrase stays on the sign-in screen, and signing out returns to it', async ({ page }) => {
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByLabel('Profile ID').fill('owner-demo');
+  await page.getByLabel('Passphrase').fill('definitely not the passphrase');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByLabel('Passphrase')).toHaveValue('');
+  await expect(page.getByRole('heading', { name: appTitle, level: 1 })).toHaveCount(0);
+
+  await signIn(page);
+  await expect(page.getByRole('heading', { name: appTitle, level: 1 })).toBeVisible();
 });
 
 test('Flow 2: applies reporting-period, store, and category filters', async ({ page }) => {
@@ -100,26 +119,28 @@ test('Flow 9: changes and restores the selected appearance', async ({ page }) =>
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Dark mode', exact: true }).click();
   await expect(page.locator('.app-shell')).toHaveAttribute('data-theme', 'dark');
-  await page.reload();
+  await reloadAndSignIn(page);
   await expect(page.locator('.app-shell')).toHaveAttribute('data-theme', 'dark');
 });
 
 test('Flow 10: retries after an API failure and restores the workspace', async ({ page }) => {
-  let failOnce = true;
+  // Fail every dashboard read until the test lets it through. The dev build mounts the signed-in workspace twice
+  // (React StrictMode), so "fail once" would be spent on the discarded first mount.
+  let failing = true;
   await page.route('**/api/v1/dashboard**', async (route) => {
-    if (failOnce) {
-      failOnce = false;
+    if (failing) {
       await route.abort();
       return;
     }
     await route.continue();
   });
-  await page.reload();
+  await reloadAndSignIn(page);
   await expect(
     page.getByRole('heading', {
       name: 'Workspace content could not be loaded',
     }),
   ).toBeVisible();
+  failing = false;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('heading', { name: appTitle, level: 1 })).toBeVisible();
   await expect(page.locator('.metric-card')).toHaveCount(4);
@@ -140,7 +161,7 @@ test('maps known API errors to model copy instead of backend messages', async ({
       }),
     });
   });
-  await page.reload();
+  await reloadAndSignIn(page);
   await expect(page.getByText('The requested resource was not found.', { exact: true })).toBeVisible();
   await expect(page.getByText(rawBackendMessage, { exact: true })).toHaveCount(0);
 });
@@ -160,7 +181,7 @@ test('uses generic model copy for unknown API error codes', async ({ page }) => 
       }),
     });
   });
-  await page.reload();
+  await reloadAndSignIn(page);
   await expect(
     page.getByText('The request could not be completed. Try again.', {
       exact: true,

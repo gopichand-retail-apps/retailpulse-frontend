@@ -38,3 +38,13 @@ export function resolveE2eSettings(environment: Environment): E2eSettings {
     reuseExistingServer: environment.RETAILPULSE_E2E_REUSE === 'true',
   };
 }
+
+/**
+ * A synthetic passphrase for one test run: 24 random bytes, URL-safe. The demo API seeds its profiles with it and
+ * the specs type it into the sign-in form. It is generated, never stored in the repository and never logged.
+ */
+export function generatePassphrase(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  const text = btoa(String.fromCharCode(...bytes));
+  return text.replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+}

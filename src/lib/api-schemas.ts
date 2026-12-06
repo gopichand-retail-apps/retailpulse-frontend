@@ -33,7 +33,8 @@ const productSchema = z
     category: z.string(),
     unitPriceCents: z.number(),
     unitCostCents: z.number(),
-    stockOnHand: z.number(),
+    // Null when the signed-in role is not allowed to see stock (RP-03). A missing key is still refused.
+    stockOnHand: z.number().nullable(),
     displayOrder: z.number().optional(),
   })
   .extend(metricSchema.shape);
@@ -72,6 +73,32 @@ export const dashboardSchema = z.object({
       unitsSold: z.number(),
     }),
   ),
+});
+
+const subjectSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  role: z.enum(['owner', 'manager']),
+  storeIds: z.array(z.string()),
+  capabilities: z.object({ stock: z.boolean(), alertEdit: z.boolean(), ingest: z.boolean() }),
+});
+
+const sessionTimesSchema = { expiresAt: z.string(), idleExpiresAt: z.string() };
+
+export const signInResultSchema = z.object({
+  accessToken: z.string().regex(/^[\w-]{43}$/),
+  ...sessionTimesSchema,
+  subject: subjectSchema,
+});
+
+export const meSchema = z.object({ subject: subjectSchema, ...sessionTimesSchema });
+
+export const healthSchema = z.object({
+  status: z.string(),
+  service: z.string(),
+  storage: z.string(),
+  application: z.string(),
+  profilesConfigured: z.boolean(),
 });
 
 export const alertSchema = z.object({
