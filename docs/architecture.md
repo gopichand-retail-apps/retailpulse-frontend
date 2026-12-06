@@ -72,6 +72,20 @@ The browser must not grant roles or confirm prices, balances, payments, stock, o
 | [.github/workflows](../.github/workflows)                                                                                                                                                                                   | Configured CI; hosted outcomes require separate verification       |
 | [src/App.test.tsx](../src/App.test.tsx)<br>[src/components/analytics-charts.test.tsx](../src/components/analytics-charts.test.tsx)                                                                                          | Examples of existing colocated tests                               |
 
+RP-03, RP-R3 and RP-R4 added these owners (all under `src`):
+
+| Owner/path | Responsibility |
+| --- | --- |
+| [lib/session.ts](../src/lib/session.ts) | The in-memory bearer token and the "session rejected" signal; a late 401 from an earlier token is ignored |
+| [hooks/use-session.ts](../src/hooks/use-session.ts) | Who is signed in (`GET /me`), sign-in, sign-out, readiness (`/health` `profilesConfigured`) |
+| [hooks/use-workspace-view.ts](../src/hooks/use-workspace-view.ts) | View, filters, search and selection, kept above the workspace so a 401 does not lose them |
+| [components/SignInView.tsx](../src/components/SignInView.tsx) | Sign-in form, no-profiles state and unreachable-API state |
+| [components/Workspace.tsx](../src/components/Workspace.tsx) | Everything that exists only while signed in; unmounting discards the ingest intent key |
+| [components/NavigationDrawer.tsx](../src/components/NavigationDrawer.tsx), [hooks/use-navigation-drawer.ts](../src/hooks/use-navigation-drawer.ts), [hooks/use-media-query.ts](../src/hooks/use-media-query.ts) | Off-canvas drawer: inert when closed, focus in on open, Escape/scrim close with focus return |
+| [components/ReportFilters.tsx](../src/components/ReportFilters.tsx) | Reporting period, store and category filters (split from WorkspaceShell) |
+| [components/ModelFallbackBanner.tsx](../src/components/ModelFallbackBanner.tsx), `loadBundledModel` in [lib/api.ts](../src/lib/api.ts) | Bundled last-known-valid content model and its Retry banner |
+| [test/mock-api.ts](../src/test/mock-api.ts), [test/sign-in.tsx](../src/test/sign-in.tsx), [e2e/sign-in.ts](../e2e/sign-in.ts), [scripts/e2e-empty-api.mjs](../scripts/e2e-empty-api.mjs) | Shared test harness: scripted API, sign-in helpers, empty-install API wrapper |
+
 The source map follows the existing framework directories and test placement.
 
 ## 4. Screens, navigation, and lifecycle
@@ -92,6 +106,12 @@ The active model is [public/retailpulse-model.json](../public/retailpulse-model.
 **Reporting source states (RP-01).** Every view except Settings shows a source banner from the dashboard `source` summary: the state, the source status, the reporting cutoff and coverage. A current source stays compact; awaiting, empty-period, stale and missing states explain themselves.
 
 Before the first committed sale, Overview, Revenue and Stores show an `AwaitingFirstSale` panel instead of zero-filled charts, with a route to the sales source in Settings. Products and Alerts show a dash with a screen-reader "Not available" for sales figures, and alerts read "Awaiting data". Stock shows as unavailable while no source is connected. Settings has a Sales source section with the external channel feed shown as disabled. "Add latest sales" is disabled outside the demo profile.
+
+**Sign-in and session (RP-03).** `App` is a gate: it loads the content model, then shows `SignInView` until a session exists, then `Workspace`. A rejected token (401) returns to sign-in with a notice; the same person keeps their view and filters, a different person starts clean. Sign-out revokes the session on the server (best effort) and always forgets the token here.
+
+**Content model fallback (RP-R4).** If the fetched model fails, the screen renders from the bundled copy with a status banner and Retry; success swaps in the fresh model and removes the banner.
+
+**Drawer (RP-R3).** Below 880 px the sidebar is an off-canvas drawer: inert while closed, focus moves in when it opens, and Escape, the scrim or a destination close it and return focus to the menu button.
 
 **Narrow layouts.** Wide tables sit in a positioned, labelled, keyboard-focusable scroll region (`role=region`, `tabIndex=0`). An absolutely positioned `sr-only` header label had escaped the unpositioned wrapper and widened the document to 664px at 320px, on a fresh load as well as after a resize.
 
@@ -358,34 +378,46 @@ All business routes are under `/api/v1`; the API returns request IDs and stable 
 
 RP-01 (2026-11-26) adds `source` to the dashboard response; the client schema requires it. It also adds four `Source` rows to the export and `409 SAMPLE_SALES_DISABLED` outside the demo profile, mapped to model copy. The client accepts a per-attempt `X-Request-ID`. The store filter lists stores from `GET /stores` without store or category filters (D-16), not from the bundled `seed`. Deploy this frontend only with a backend that returns `source`.
 
-There is no authentication or resource ownership layer today. The API binds to loopback addresses for local use; it must not be exposed externally until identity and server-side authorization are implemented.
+RP-03 (2026-12-06) adds `POST /session`, `DELETE /session` and `GET /me`, an `Authorization: Bearer` header on every other call, a nullable `stockOnHand` (null for managers), `profilesConfigured` on `/health`, and the error codes `AUTH_REQUIRED`, `SESSION_EXPIRED`, `SIGN_IN_FAILED`, `SIGN_IN_THROTTLED`, `NO_PROFILES_CONFIGURED`, `INVALID_SIGN_IN`, `FORBIDDEN` and `HOST_NOT_ALLOWED`, each mapped to model copy. The authority for roles and scope is the backend guide.
 
 ## 8. Security, privacy, and egress
 
-Current release limitation: **No authentication or authorization: keep the API loopback-only. The three recorded formatting failures in this repository remain; the desktop-to-320px Products overflow is fixed on feature/rp-01-source-state-and-resize.**
+Current release limitation: sign-in and role-aware screens exist (RP-03), but they are a local, synthetic-data control. The server is the authority; this app only reflects it. Keep the API loopback-only.
 
 ### Identity and authorization
 
-| Actor/profile                         | Current identity                                                                       | Read scope                             | Write scope                                      | Enforcement                                                   |
-| ------------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------- |
-| Local browser viewer                  | The model displays a synthetic "Retail analyst" label; it is not an authenticated user | All locally seeded stores and products | Alert changes and configured synthetic ingestion | No authentication, role checks, or per-store ownership checks |
-| Analyst, store manager, administrator | Not implemented                                                                        | Not implemented                        | Not implemented                                  | These are blueprint personas only, not active roles           |
+| Actor | How the app knows | What the UI shows | Enforced by |
+| --- | --- | --- | --- |
+| Anonymous | No token in memory | Sign-in form, or the no-profiles / API-unreachable state | API: 401 on every data route |
+| Owner | `GET /me` role `owner` | Everything; stock figures, editable alerts, "Add latest sales" | API (owner-only routes) |
+| Manager | `GET /me` role `manager` with store IDs | Granted stores only, read-only alerts, ingest disabled, stock "Hidden for your role", no stock sort | API (403, 404 for ungranted stores, null stock) |
 
-CORS and loopback binding reduce accidental exposure but are not authorization.
-Every local API client currently shares the same permissions and synthetic data.
-Do not expose the service or connect retailer/customer records until identity,
-server-side role and tenant ownership, and negative cross-user tests exist.
+**Role / resource / action matrix** (the UI mirrors the API's; see the backend guide for the full table)
 
-### Integration inventory
+| Action | Manager | Owner |
+| --- | --- | --- |
+| View dashboard, stores, products, activity, export | granted stores | all stores |
+| See stock on hand | no | yes |
+| Change an alert threshold | no (read-only) | yes |
+| Add latest sales | no | yes (demo profile) |
 
-| System                                   | Status         | Data boundary                                                           |
-| ---------------------------------------- | -------------- | ----------------------------------------------------------------------- |
-| Point-of-sale provider                   | Absent         | Ingestion inserts configured synthetic sales patterns only              |
-| Identity provider                        | Absent         | The browser's display name/role is content-model text, not a credential |
-| Carrier, payments, or financial provider | Absent         | No external financial or fulfillment action is performed                |
-| PortfolioOps collector                   | Not configured | API logs are written as structured JSON to local stdout                 |
+**Session flow.** Sign in (`POST /session`) returns a 43-character token that lives only in `lib/session.ts`. The session expires 8 hours after sign-in or after 30 minutes without use, and sign-out revokes it. Any 401 (`SESSION_EXPIRED` or `AUTH_REQUIRED`) for the current token clears it and returns to sign-in; a 401 for a token that has already been replaced is ignored. A reload signs out because nothing is persisted.
 
-Keep private credentials out of public models, browser bundles, logs, URLs, and source archives. No additional runtime network destination or external service is configured. Keep logs limited to the source-defined request/trace and safe aggregate fields. Backups, retention, deletion, and real-user ownership need explicit product/operations decisions before external exposure.
+**Audit.** The server records subject, scope, reporting cutoff and request ID for every export, alert change and ingest. The app sends a fresh `X-Request-ID` per call and keeps no audit data itself.
+
+CORS, the Host allowlist and loopback binding reduce accidental exposure but are not authorization. Do not connect retailer or customer records.
+
+### Integration inventory and egress
+
+| Destination | Status | Data boundary |
+| --- | --- | --- |
+| The RetailPulse API (`/api/v1`) | Used | Bearer token in the `Authorization` header; synthetic data |
+| `/retailpulse-model.json` (same origin) | Used | Static content model, fetched `no-store`; a bundled copy is the fallback |
+| Browser storage | Theme preference only | The token is never stored; tests assert no storage writes for it |
+| Point-of-sale provider, identity provider, payments, carriers | Absent | None |
+| Analytics, fonts or scripts from other origins | None | The acceptance suite fails on any non-loopback request |
+
+Keep private credentials out of public models, browser bundles, logs, URLs, and source archives. Test passphrases are generated per run and are never committed or logged.
 
 ## 9. Design, accessibility, and platform adapters
 
@@ -400,7 +432,7 @@ Configured npm scripts, from this repository with Node **24.15.0**; use `npm.cmd
 | `npm.cmd run dev`          | `vite --host 127.0.0.1 --port 5701 --strictPort`                                                                       |
 | `npm.cmd run build`        | `tsc -b && vite build`                                                                                                 |
 | `npm.cmd run lint`         | `eslint . --max-warnings=0`                                                                                            |
-| `npm.cmd run format:check` | `prettier --check 'src/**/*.{ts,tsx,css}' 'e2e/**/*.ts' 'public/**/*.json' '.github/workflows/*.yml' '*.{ts,js,json}'` |
+| `npm.cmd run format:check` | `prettier --check "src/**/*.{ts,tsx,css}" "e2e/**/*.ts" "public/**/*.json" ".github/workflows/*.yml" "*.{ts,js,json}"` |
 | `npm.cmd run typecheck`    | `tsc --noEmit -p tsconfig.app.json`                                                                                    |
 | `npm.cmd run preview`      | `vite preview --host 127.0.0.1 --port 5701 --strictPort`                                                               |
 | `npm.cmd run test`         | `vitest run`                                                                                                           |
@@ -455,11 +487,16 @@ The two Git repositories remain separate. Each owns one maintained README and th
 | Capability                      | Acceptance                                                        | Owner/path                         | Current status                                                | Evidence                               | Risk                                                                                                                                                                                 |
 | ------------------------------- | ----------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Repository-local architecture   | Guide available in this checkout and linked from README           | docs/architecture.md; README.md    | Documented and validated                                      | File, link, and diagram checks         | Keep documentation consistent with source changes                                                                                                                                    |
-| UI composition and API boundary | Preserve existing workflows and failure states                    | src/main.tsx and source map        | Implemented; application verification limits are listed below | Current source and existing app design | No authentication or authorization: keep the API loopback-only. The three recorded formatting failures in this repository remain; the desktop-to-320px Products overflow is fixed on feature/rp-01-source-state-and-resize. |
+| UI composition and API boundary | Preserve existing workflows and failure states                    | src/main.tsx and source map        | Implemented; application verification limits are listed below | Current source and existing app design | Sign-in is local and synthetic; keep the API loopback-only. Formatting now passes; the 320px Products overflow is fixed. |
 | Public deployment               | Verified identity, data durability, recovery, and hosted behavior | Existing deployment/API boundaries | Needs separate hardening/verification                         | No new hosted evidence                 | Local checks do not establish production readiness                                                                                                                                   |
 | RP-01 source-aware states | Awaiting first sale, accurate zero, stale/missing cutoff and coverage on screen and in the export; nothing invented on an empty install | src/components/SourceStatus.tsx, WorkspaceContent.tsx, lib/presentation.ts | Implemented on feature/rp-01-source-state-and-resize | Unit tests; e2e/retailpulse.spec.ts; e2e/empty-install.empty.ts | No real producer yet (RP-02) |
 | 320px Products resize | Populated Products fits 320px after a desktop resize and on a fresh load; table region scrolls from the keyboard | src/App.css (.table-scroll), ProductsView.tsx, StoresView.tsx | Fixed on the same branch | e2e `RP-01 resize` tests | Other screens not individually resize-tested |
-| RP-03 location scope | A manager sees only granted locations | Not implemented | Design awaiting owner approval | Stage B evidence file | Needs a caller identity first |
+| RP-03 sign-in gate | Anonymous visitors see sign-in or a no-profiles state; the token is memory-only; a 401 returns to sign-in with filters kept; sign-out discards the ingest key | src/App.tsx, hooks/use-session.ts, lib/session.ts, components/SignInView.tsx | Implemented on `feature/rp-03-location-scope` | App.session, api-auth, session, SignInView tests; e2e sign-in tests | Local control only |
+| RP-03 role-aware screens | Managers see read-only alerts, disabled ingest, hidden stock | WorkspaceContent.tsx, AlertsView.tsx, ProductsView.tsx, WorkspaceShell.tsx | Implemented | view-components and App.session tests | UI convenience; the API is the authority |
+| RP-R3 drawer | Closed drawer is inert; focus in on open; Escape/scrim close and return focus | NavigationDrawer.tsx, use-navigation-drawer.ts | Implemented | WorkspaceShell tests; e2e `RP-R3` at 320 and 768 px | Focus is not trapped inside the open drawer |
+| RP-R4 model fallback | 500, invalid JSON, schema failure and network error render from the bundled model with a Retry banner | lib/api.ts, use-app-settings.ts, ModelFallbackBanner.tsx | Implemented | bundled-model and App.model-fallback tests; e2e `RP-R4` | The bundle can be older than the served model until Retry succeeds |
+| RP-R5 strictness | `strict` on; cutoffAt is `.nullable()`; legacy model file removed; portable format scripts; CI Node from `.nvmrc` | tsconfig.app.json, api-schemas.ts, package.json, .github/workflows | Done | typecheck, format:check, git grep | None known |
+| RP-R6 file size | Components under 500 lines | WorkspaceShell.tsx 321 lines (was 470) | Met | `wc -l` 2026-12-06 | `App.css` is 2,077 lines in one stylesheet and `App.test.tsx` 415: left whole to avoid an unrelated restyle or test reshuffle |
 
 ## 13. Dated verification and limitations
 
@@ -482,6 +519,21 @@ Last documentation review: **2026-11-09**. The checks below distinguish document
 | Empty-install E2E | `npm.cmd run test:e2e:empty`, mock and live | 5/5 in each mode |
 | Shared acceptance suite | `scripts/retailpulse.acceptance.config.mjs` | 7/7, including the desktop-to-320px Products resize, with `RETAILPULSE_PROFILE=demo` in the shell. Without it, 7/7 fail because the wrapper starts an empty install with no metric cards; the wrapper needs `RETAILPULSE_PROFILE: 'demo'`. |
 | Format | portable Prettier check | failed, only on the three recorded files |
+
+**2026-12-06, branch `feature/rp-03-location-scope`, Node 24.15.0, Windows, shared machine.**
+
+| Check | Command | Result |
+| --- | --- | --- |
+| Lint | `npm.cmd run lint` | exit 0 |
+| Format | `npm.cmd run format:check` | exit 0 |
+| Types | `npm.cmd run typecheck` (strict) | exit 0 |
+| Unit tests and coverage | `npm.cmd run test:cov` | 16 files, 116 tests pass; statements 97.66%, branches 91%, functions 99.04%, lines 99.06% (gate 90%) |
+| Build | `npm.cmd run build` | exit 0 |
+| Browser, mock | `VITE_IS_MOCK=true npm.cmd run test:e2e` / `:empty` | 25 passed / 6 passed |
+| Browser, live | `VITE_IS_MOCK=false npm.cmd run test:e2e` / `:empty` | 25 passed / 6 passed |
+| Workspace acceptance | `retailpulse.acceptance.config.mjs`, both modes | 7 passed, 7 passed |
+
+Not run for this round: `npm audit`, hosted CI, a Vercel deployment, device or screen-reader checks.
 
 The baseline results below record earlier validation. Re-run the listed commands against the current revision before release.
 

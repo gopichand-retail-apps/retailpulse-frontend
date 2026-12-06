@@ -25,7 +25,7 @@ React + TypeScript + Vite workspace for retail sales analytics. This repository 
 
 ## Run and Verify
 
-Requires Node.js 22.13 or later. Start `retailpulse-backend` first, then run:
+Requires Node.js 24.15.0 (see `.nvmrc`). Start `retailpulse-backend` first, then run:
 
 ```sh
 npm ci
@@ -56,6 +56,8 @@ The GitHub Actions workflow runs formatting, lint, unit coverage, dependency
 audit, both API-selection E2E modes, and a production build. SAST and
 secret-history scanning are not configured.
 
+Browser tests sign in. `playwright.config.ts` generates a synthetic passphrase for each run (unless `RETAILPULSE_DEMO_PASSPHRASE` is already set), hands it to the API that seeds the demo profiles, and the specs type it into the form; it is never written to a file or logged. If you reuse a server you started yourself, set the same `RETAILPULSE_DEMO_PASSPHRASE` for the tests. The empty-install suite starts the API through `scripts/e2e-empty-api.mjs`, which creates one owner with `profile:create` on a temporary database.
+
 Browser tests default to the isolated ports 5703 (UI) and 5704 (API), never the 5701/5702 ports of a running local
 app, and the API they start always uses its own in-memory database. A server that is already listening is reused
 only when you set `RETAILPULSE_E2E_REUSE=true` explicitly. Override the ports with `RETAILPULSE_FRONTEND_PORT` and
@@ -69,9 +71,19 @@ npm run test:e2e
 
 A fresh API install is empty: the UI says "Awaiting first sale" with the source status, cutoff and coverage, and shows no zero-filled figures or seeded stock numbers. A connected source with no sales in the chosen scope shows an accurate zero, and a stale or missing source shows its cutoff and coverage. The CSV export carries the same source rows. To see synthetic data locally, start the API with `RETAILPULSE_PROFILE=demo` on a fresh database. All new copy is in `public/retailpulse-model.json`.
 
+## Sign-in, roles and the content-model fallback (RP-03, RP-R4)
+
+The workspace opens on a sign-in form. The API issues a bearer token that this app keeps **in memory only** (never storage, cookies or the URL), so a reload signs out. A 401 anywhere returns to the sign-in screen with a calm notice and keeps the filters, view and search for the same person; a different person starts clean. Sign-out and a 401 unmount the workspace, which discards a pending "add sales" intent key. With no profiles on the API the screen says so and shows `npm run profile:create` (see the backend README). The signed-in name and role come from `GET /me`, not from model copy.
+
+A manager sees only their stores, read-only alerts, a disabled "Add latest sales", and "Hidden for your role" in place of stock figures; an owner sees everything. These are conveniences: the API enforces all of it.
+
+If `/retailpulse-model.json` cannot be fetched (network error, 5xx, not JSON, or not a content model), the app renders from the last-known-valid copy bundled into the build, with a polite banner and a Retry that refetches and swaps in the fresh model. The bundled copy is checked by the same schema and by a test.
+
+Keyboard: in the narrow layout the closed navigation drawer is inert; opening moves focus into it; Escape, the scrim or choosing a destination close it and return focus to the menu button.
+
 ## Contract and Limitations
 
-Visible copy and seeded display labels come from `public/retailpulse-model.json`, validated against the shared `version`/`appId`/`locale`/`messages`/`data` envelope. API requests use `/api/v1`; the API owns business metrics and persistence. Data is synthetic. Authentication and server-side role/tenant authorization are not implemented.
+Visible copy and seeded display labels come from `public/retailpulse-model.json`, validated against the shared `version`/`appId`/`locale`/`messages`/`data` envelope. API requests use `/api/v1`; the API owns business metrics, persistence, sign-in and authorization. Data is synthetic. Sign-in and scope are a local control; there is no TLS, external identity provider or password reset.
 
 Canonical architecture and workflow details: [../docs/architecture.md](docs/architecture.md).
 
@@ -85,4 +97,4 @@ Production Vite assets do not contain the development proxy; requests use the co
 
 The configuration adds noindex, frame/content-type/referrer/permission protections and no-store for the active UI model. Headers and noindex do not provide access control. Keep preview deployment protection enabled and use synthetic data. Hosted routing, cookies, headers, and user workflows have **not** been verified; no deployment is performed.
 
-Known release gaps: No authentication or authorization: keep the API loopback-only. Three recorded formatting failures remain in this repository (`src/app-version.ts`, `src/components/WorkspaceShell.tsx`, `public/retailpulse.model.json`). The desktop-to-320px Products overflow is fixed and covered by the `RP-01 resize` E2E tests.
+Known release gaps: sign-in is local and synthetic; keep the API loopback-only. The desktop-to-320px Products overflow is fixed and covered by the `RP-01 resize` E2E tests. `format:check` passes (the earlier recorded formatting failures no longer reproduce).
