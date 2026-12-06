@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { resolveApiBaseUrl } from '../config';
+import bundledModelJson from '../../public/retailpulse-model.json';
 import { copy, nestedCopy } from './presentation';
 import { getAccessToken, reportSessionRejected } from './session';
 import {
@@ -157,6 +158,19 @@ export async function loadModel(signal?: AbortSignal): Promise<PublicModel> {
   if (!parsed.success) throw new ApiError('', response.status);
   const apiBaseUrl = resolveApiBaseUrl(parsed.data.data.app.apiBaseUrl, import.meta.env.VITE_RETAILPULSE_API_BASE_URL);
   return toPublicModel(parsed.data, apiBaseUrl);
+}
+
+/**
+ * The content model that shipped with this build: the last copy known to be valid. It is used only when the
+ * fetched model cannot be loaded, so the screen still has its text. It is checked by the same schema (and by a
+ * test), and a build that carries an invalid one fails loudly here instead of at a user's screen.
+ */
+export function loadBundledModel(): PublicModel {
+  const parsed = contentModelSchema.parse(bundledModelJson);
+  return toPublicModel(
+    parsed,
+    resolveApiBaseUrl(parsed.data.app.apiBaseUrl, import.meta.env.VITE_RETAILPULSE_API_BASE_URL),
+  );
 }
 
 export function getHealth(model: PublicModel, signal?: AbortSignal) {

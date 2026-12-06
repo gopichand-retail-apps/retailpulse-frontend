@@ -1687,11 +1687,6 @@
   background: #f3f6f3;
 }
 
-.bootstrap-error-code {
-  color: #7e2c22;
-  font-size: 13px;
-}
-
 .loading-spinner {
   display: inline-block;
   width: 20px;
@@ -2062,4 +2057,21 @@
 
 .sign-in-note {
   font-size: 12px;
+}
+
+.model-fallback-banner {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 14px;
+  padding: 8px 16px;
+  color: #3d3a22;
+  background: #f6ecc8;
+  border-bottom: 1px solid #d9c98a;
+  font-family: 'Roboto', sans-serif;
+  font-size: 13px;
 }

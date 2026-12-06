@@ -1,7 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import App from './App';
 import { copy, nestedCopy, sourceCutoffText } from './lib/presentation';
 import { awaitingSource, contentModel, dashboard, model, staleSource, store } from './test/fixtures';
 import { createApiFetch, firstButton, ingestAttempts, installDownloadStubs } from './test/mock-api';
@@ -269,7 +268,7 @@ describe('RetailPulse workspace', () => {
     expect(screen.queryByText('private database details')).toBeNull();
   });
 
-  it('reports failed actions and failed model bootstrap', async () => {
+  it('reports failed actions', async () => {
     const user = userEvent.setup();
     vi.stubGlobal(
       'fetch',
@@ -279,7 +278,7 @@ describe('RetailPulse workspace', () => {
         failExport: true,
       }),
     );
-    const { view: app } = await renderSignedIn();
+    await renderSignedIn();
 
     await screen.findByRole('heading', { name: 'Sales overview', level: 1 });
     await user.click(screen.getByRole('button', { name: /^Alerts/ }));
@@ -296,12 +295,6 @@ describe('RetailPulse workspace', () => {
     expect(screen.getByRole('button', { name: copy(model, 'ingestRetry') })).toBeEnabled();
     await user.click(screen.getByRole('button', { name: 'Export report' }));
     expect(await screen.findByText(copy(model, 'exportFailure'))).toBeVisible();
-
-    app.unmount();
-    vi.unstubAllGlobals();
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockRejectedValue(new Error('network detail')));
-    render(<App />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('CONTENT_MODEL_UNAVAILABLE');
   });
 
   it('shows the awaiting-first-sale state instead of zero figures on an empty install', async () => {

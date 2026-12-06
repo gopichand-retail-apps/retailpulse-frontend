@@ -24,7 +24,11 @@ export const managerSubject: Subject = {
 export const demoPassphrase = 'synthetic test passphrase';
 const sessionTimes = { expiresAt: '2026-12-06T18:00:00.000Z', idleExpiresAt: '2026-12-06T10:30:00.000Z' };
 
+export type ModelFailure = 'server' | 'not-json' | 'invalid' | 'network';
+
 export interface ApiBehavior {
+  /** How the content model request fails. Tests clear it on a live behavior object to let a retry succeed. */
+  modelFailure?: ModelFailure;
   /** Who the sign-in produces. Defaults to the owner. */
   subject?: Subject;
   /** Every data request answers 401 SESSION_EXPIRED while this is true. Tests flip it on a live behavior object. */
@@ -225,6 +229,14 @@ export function ingestAttempts(fetchMock: ReturnType<typeof createApiFetch>): He
     .map(([, init]) => new Headers(init?.headers));
 }
 
+function modelFailureResponse(failure: ModelFailure | undefined): Response | null {
+  if (failure === 'network') throw new TypeError('Failed to fetch');
+  if (failure === 'server') return new Response('upstream error', { status: 500 });
+  if (failure === 'not-json') return new Response('<html>maintenance</html>', { status: 200 });
+  if (failure === 'invalid') return new Response(JSON.stringify({ version: 99, appId: 'other' }), { status: 200 });
+  return null;
+}
+
 function isDataRequest(url: URL): boolean {
   return !/\/(health|session)$/.test(url.pathname);
 }
@@ -234,6 +246,8 @@ export function createApiFetch(behavior: ApiBehavior = {}) {
   return vi.fn<typeof fetch>(async (input, init) => {
     const requestUrl = String(input);
     if (requestUrl === '/retailpulse-model.json') {
+      const failure = modelFailureResponse(behavior.modelFailure);
+      if (failure) return failure;
       return new Response(JSON.stringify(behavior.model ?? contentModel), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },

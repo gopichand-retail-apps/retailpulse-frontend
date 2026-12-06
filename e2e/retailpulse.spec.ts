@@ -317,3 +317,18 @@ for (const width of [320, 768]) {
     await expect(page.getByRole('button', { name: 'Open navigation' })).toBeFocused();
   });
 }
+
+test('RP-R4: an unavailable content model falls back to the bundled copy with a retry', async ({ page }) => {
+  await page.route('**/retailpulse-model.json', (route) => route.abort());
+  await page.reload();
+
+  await expect(page.getByRole('heading', { name: 'Sign in to RetailPulse', level: 1 })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'built-in text' })).toBeVisible();
+  await expect(page.getByText('CONTENT_MODEL_UNAVAILABLE')).toHaveCount(0);
+
+  await page.unroute('**/retailpulse-model.json');
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'built-in text' })).toHaveCount(0);
+  await signIn(page);
+  await expect(page.getByRole('heading', { name: appTitle, level: 1 })).toBeVisible();
+});
