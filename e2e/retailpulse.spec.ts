@@ -283,3 +283,37 @@ test('RP-01 resize: the wide Products table sits in a labeled region that scroll
   await expect.poll(() => region.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
   await expect.poll(() => documentFitsViewport(page)).toBe(true);
 });
+
+for (const width of [320, 768]) {
+  test(`RP-R3: the off-canvas drawer is keyboard-safe at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const drawer = page.locator('aside.sidebar');
+    const menu = page.getByRole('button', { name: 'Open navigation' });
+
+    // Closed: inert, so Tab from the menu button never lands on a link inside it.
+    await expect(drawer).toHaveAttribute('inert', '');
+    await menu.focus();
+    for (let press = 0; press < 3; press += 1) {
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(() => document.activeElement?.closest('aside.sidebar') !== null)).toBe(false);
+    }
+
+    // Opening with the keyboard moves focus into the drawer.
+    await menu.focus();
+    await page.keyboard.press('Enter');
+    await expect(drawer).not.toHaveAttribute('inert', '');
+    await expect(drawer.getByRole('button', { name: 'Overview', exact: true })).toBeFocused();
+
+    // Escape closes it and focus returns to the menu button.
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveAttribute('inert', '');
+    await expect(page.getByRole('button', { name: 'Open navigation' })).toBeFocused();
+
+    // The scrim closes it too, with the same focus return.
+    await page.getByRole('button', { name: 'Open navigation' }).click();
+    await expect(page.locator('.navigation-scrim')).toBeVisible();
+    await page.mouse.click(width - 4, 500);
+    await expect(drawer).toHaveAttribute('inert', '');
+    await expect(page.getByRole('button', { name: 'Open navigation' })).toBeFocused();
+  });
+}
