@@ -209,6 +209,7 @@
       "notFound": "The requested resource was not found.",
       "invalidRequest": "The request could not be understood.",
       "originNotAllowed": "This application origin is not allowed.",
+      "hostNotAllowed": "This address is not allowed to reach the API.",
       "sampleSalesDisabled": "Sample sales are available only in the demo profile.",
       "server": "The request could not be completed. Try again."
     }
