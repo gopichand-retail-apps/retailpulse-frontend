@@ -43,9 +43,7 @@ const sourceSchema = z.object({
   profile: z.enum(['empty', 'demo']),
   connection: z.enum(['fixture', 'none']),
   state: z.enum(['awaiting_first_sale', 'empty_period', 'current', 'stale', 'missing']),
-  // Explicit guard: tsconfig.app.json does not enable strictNullChecks, under which zod infers `.nullable()`
-  // keys as optional. A missing key still fails this check at runtime.
-  cutoffAt: z.custom<string | null>((value) => value === null || typeof value === 'string'),
+  cutoffAt: z.string().nullable(),
   coverage: z.object({
     daysWithSales: z.number().int().nonnegative(),
     daysInPeriod: z.number().int().positive(),
