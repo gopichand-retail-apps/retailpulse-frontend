@@ -17,7 +17,7 @@
     "test:e2e:empty": "node scripts/test-e2e.mjs --config playwright.empty.config.ts"
   },
   "overrides": {
-    "minimatch": "11.0.1"
+    "minimatch": "11.0.10"
   },
   "dependencies": {
     "@fontsource-variable/roboto": "^5.3.0",
