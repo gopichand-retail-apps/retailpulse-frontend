@@ -7,7 +7,9 @@ const DRAWER_LAYOUT = '(max-width: 880px)';
 /**
  * Keyboard behaviour for the off-canvas navigation drawer. In the drawer layout a closed drawer is inert (not
  * focusable, not read out), opening moves focus into it, and Escape, the scrim or choosing a destination close
- * it and return focus to the menu button. In the wide layout the sidebar is ordinary page content.
+ * it and return focus to the menu button. While it is open (the scrim makes it modal) the rest of the workspace is
+ * inert, so Tab and Shift+Tab cannot reach the page behind it (WCAG 2.4.3). In the wide layout the sidebar is
+ * ordinary page content and nothing is inert.
  */
 export function useNavigationDrawer(open: boolean, onClose: () => void) {
   const isDrawer = useMediaQuery(DRAWER_LAYOUT);
@@ -34,5 +36,5 @@ export function useNavigationDrawer(open: boolean, onClose: () => void) {
     wasOpen.current = open;
   }, [isDrawer, open]);
 
-  return { drawerInert: isDrawer && !open, drawerRef, toggleRef };
+  return { drawerInert: isDrawer && !open, backgroundInert: isDrawer && open, drawerRef, toggleRef };
 }

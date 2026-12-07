@@ -65,6 +65,8 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
         <button
           className="navigation-scrim"
           type="button"
+          // Pointer-only: the workspace behind it is inert, so Escape is the keyboard way out.
+          tabIndex={-1}
           aria-label={copy(model, 'closeNavigation')}
           onClick={props.onNavigationClose}
         />
@@ -81,7 +83,7 @@ export function WorkspaceShell(props: WorkspaceShellProps) {
         onNavigate={props.onNavigate}
         onSignOut={props.onSignOut}
       />
-      <div className="workspace-main">
+      <div className="workspace-main" inert={drawer.backgroundInert}>
         <WorkspaceTopbar
           model={model}
           pageTitle={pageTitle}

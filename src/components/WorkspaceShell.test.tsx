@@ -125,6 +125,39 @@ describe('navigation drawer (RP-R3)', () => {
     expect(menuButton()).toHaveFocus();
   });
 
+  it('makes the rest of the workspace inert while the drawer is open, and only then (RP-D1)', async () => {
+    setDrawerLayout(true);
+    const user = userEvent.setup();
+    render(<Harness />);
+    const background = () => document.querySelector<HTMLElement>('.workspace-main')!;
+
+    expect(background()).not.toHaveAttribute('inert');
+    await user.click(menuButton());
+    expect(background()).toHaveAttribute('inert');
+    expect(drawer()).not.toHaveAttribute('inert');
+
+    await user.keyboard('{Escape}');
+    expect(background()).not.toHaveAttribute('inert');
+  });
+
+  it('keeps the scrim out of the tab order so Tab cannot leave the drawer for it (RP-D1)', async () => {
+    setDrawerLayout(true);
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(menuButton());
+
+    expect(document.querySelector('.navigation-scrim')).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('leaves the workspace interactive in the wide layout (RP-D1)', async () => {
+    setDrawerLayout(false);
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(menuButton());
+
+    expect(document.querySelector('.workspace-main')).not.toHaveAttribute('inert');
+  });
+
   it('leaves the sidebar alone in the wide layout', async () => {
     setDrawerLayout(false);
     const user = userEvent.setup();

@@ -79,7 +79,7 @@ A manager sees only their stores, read-only alerts, a disabled "Add latest sales
 
 If `/retailpulse-model.json` cannot be fetched (network error, 5xx, not JSON, or not a content model), the app renders from the last-known-valid copy bundled into the build, with a polite banner and a Retry that refetches and swaps in the fresh model. The bundled copy is checked by the same schema and by a test.
 
-Keyboard: in the narrow layout the closed navigation drawer is inert; opening moves focus into it; Escape, the scrim or choosing a destination close it and return focus to the menu button.
+Keyboard: in the narrow layout the closed navigation drawer is inert; opening moves focus into it and makes the rest of the workspace inert, so Tab and Shift+Tab cannot reach the page behind it (past either end focus leaves the document for the browser's own controls); Escape, the scrim (pointer only) or choosing a destination close it and return focus to the menu button. The wide layout is unchanged.
 
 ## Contract and Limitations
 

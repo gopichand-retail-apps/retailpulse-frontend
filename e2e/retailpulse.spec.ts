@@ -318,6 +318,43 @@ for (const width of [320, 768]) {
   });
 }
 
+for (const width of [320, 768]) {
+  test(`RP-D1: keyboard focus stays inside the open drawer at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const drawer = page.locator('aside.sidebar');
+    // With the page behind it inert, Tab past either end leaves the document for the browser's own controls
+    // (activeElement becomes the body). What must never happen is focus landing on the page behind or the scrim.
+    const focusOnPageBehind = () =>
+      page.evaluate(() => {
+        const active = document.activeElement;
+        return active !== null && active !== document.body && active.closest('aside.sidebar') === null;
+      });
+
+    await page.getByRole('button', { name: 'Open navigation' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(drawer.getByRole('button', { name: 'Overview', exact: true })).toBeFocused();
+
+    // Shift+Tab from the first drawer control, then Tab from the last, never reaches the page behind the scrim.
+    await page.keyboard.press('Shift+Tab');
+    expect(await focusOnPageBehind()).toBe(false);
+    const signOut = drawer.getByRole('button', { name: 'Sign out' });
+    await signOut.focus();
+    await expect(signOut).toBeFocused();
+    await page.keyboard.press('Tab');
+    expect(await focusOnPageBehind()).toBe(false);
+    for (let press = 0; press < 12; press += 1) {
+      await page.keyboard.press('Tab');
+      expect(await focusOnPageBehind()).toBe(false);
+    }
+
+    // Escape still closes it and returns focus to the menu button; the page is interactive again.
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveAttribute('inert', '');
+    await expect(page.getByRole('button', { name: 'Open navigation' })).toBeFocused();
+    await expect(page.locator('.workspace-main')).not.toHaveAttribute('inert');
+  });
+}
+
 test('RP-R4: an unavailable content model falls back to the bundled copy with a retry', async ({ page }) => {
   await page.route('**/retailpulse-model.json', (route) => route.abort());
   await page.reload();
