@@ -1,231 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import App from './App';
 import { copy, nestedCopy, sourceCutoffText } from './lib/presentation';
-import type { DashboardData } from './lib/types';
-import {
-  activity,
-  alert,
-  awaitingSource,
-  contentModel,
-  dashboard,
-  model,
-  product,
-  staleSource,
-  store,
-  storeDetail,
-} from './test/fixtures';
-
-type IngestOutcome = 'network' | 'server' | 'disabled' | 'unreadable' | 'ok';
-
-interface ApiBehavior {
-  model?: typeof contentModel;
-  dashboard?: DashboardData;
-  ingestOutcomes?: IngestOutcome[];
-  failDashboardOnce?: boolean;
-  failProductListOnce?: boolean;
-  failStoreDetail?: boolean;
-  failProductDetail?: boolean;
-  failAlertSave?: boolean;
-  failIngest?: boolean;
-  failExport?: boolean;
-}
-
-function jsonResponse(data: unknown, status = 200): Response {
-  return new Response(JSON.stringify({ data, requestId: 'app-test-request' }), {
-    status,
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Request-ID': 'app-test-request',
-    },
-  });
-}
-
-function errorResponse(code = 'INTERNAL_ERROR', status = 500): Response {
-  return new Response(
-    JSON.stringify({
-      error: {
-        code,
-        message: 'private database details',
-        requestId: 'app-test-error',
-      },
-    }),
-    {
-      status,
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Request-ID': 'app-test-error',
-      },
-    },
-  );
-}
-
-function firstButton(name: string): HTMLElement {
-  const button = screen.getAllByRole('button', { name })[0];
-  if (!button) throw new Error(`Expected button: ${name}`);
-  return button;
-}
-
-interface MockRequestState {
-  dashboardRequests: number;
-  productListRequests: number;
-}
-
-interface MockRequestContext {
-  url: URL;
-  behavior: ApiBehavior;
-  state: MockRequestState;
-}
-
-const mockApiRoutes: Array<{
-  method: string;
-  matches: (url: URL) => boolean;
-  respond: (context: MockRequestContext) => Response;
-}> = [
-  {
-    method: 'GET',
-    matches: (url) => url.pathname.endsWith('/health'),
-    respond: () =>
-      jsonResponse({
-        status: 'ok',
-        service: 'retailpulse-api',
-        storage: 'sqlite',
-        application: 'RetailPulse',
-      }),
-  },
-  {
-    method: 'GET',
-    matches: (url) => url.pathname.endsWith('/dashboard'),
-    respond: ({ behavior, state }) => {
-      state.dashboardRequests += 1;
-      return behavior.failDashboardOnce && state.dashboardRequests === 1
-        ? errorResponse()
-        : jsonResponse(behavior.dashboard ?? dashboard);
-    },
-  },
-  {
-    method: 'GET',
-    matches: (url) => url.pathname.endsWith('/stores'),
-    respond: () => jsonResponse([store]),
-  },
-  {
-    method: 'GET',
-    matches: (url) => url.pathname.includes('/stores/'),
-    respond: ({ behavior }) =>
-      behavior.failStoreDetail ? errorResponse('STORE_NOT_FOUND', 404) : jsonResponse(storeDetail),
-  },
-  {
-    method: 'GET',
-    matches: (url) => url.pathname.endsWith('/products'),
-    respond: ({ behavior, state }) => {
-      state.productListRequests += 1;
-      return behavior.failProductListOnce && state.productListRequests === 1
-        ? errorResponse()
-        : jsonResponse([product]);
-    },
-  },
-  {
-    method: 'GET',
-    matches: (url) => url.pathname.includes('/products/'),
-    respond: ({ behavior }) =>
-      behavior.failProductDetail ? errorResponse('PRODUCT_NOT_FOUND', 404) : jsonResponse(product),
-  },
-  {
-    method: 'GET',
-    matches: (url) => url.pathname.endsWith('/alerts'),
-    respond: () => jsonResponse([alert]),
-  },
-  {
-    method: 'PATCH',
-    matches: (url) => url.pathname.includes('/alerts/'),
-    respond: ({ behavior }) =>
-      behavior.failAlertSave ? errorResponse() : jsonResponse({ ...alert, threshold: -20, enabled: false }),
-  },
-  {
-    method: 'POST',
-    matches: (url) => url.pathname.endsWith('/sales/ingest'),
-    respond: ({ behavior }) =>
-      behavior.failIngest
-        ? errorResponse()
-        : jsonResponse({
-            batchNumber: 1,
-            importedAt: '2026-11-01T12:30:00.000Z',
-            recordsAdded: 12,
-            replayed: false,
-          }),
-  },
-  {
-    method: 'GET',
-    matches: (url) => url.pathname.endsWith('/activity'),
-    respond: () => jsonResponse(activity),
-  },
-  {
-    method: 'GET',
-    matches: (url) => url.pathname.endsWith('/reports/export'),
-    respond: ({ behavior }) => (behavior.failExport ? errorResponse() : new Response('report,csv', { status: 200 })),
-  },
-];
-
-function scriptedIngest(outcome: IngestOutcome | undefined): Response {
-  if (outcome === 'network') throw new TypeError('Failed to fetch');
-  if (outcome === 'server') return errorResponse();
-  if (outcome === 'disabled') return errorResponse('SAMPLE_SALES_DISABLED', 409);
-  if (outcome === 'unreadable') return jsonResponse({ unexpected: true });
-  return jsonResponse({ batchNumber: 1, importedAt: '2026-11-01T12:30:00.000Z', recordsAdded: 12, replayed: false });
-}
-
-function ingestAttempts(fetchMock: ReturnType<typeof createApiFetch>): Headers[] {
-  return fetchMock.mock.calls
-    .filter(([, init]) => init?.method === 'POST')
-    .map(([, init]) => new Headers(init?.headers));
-}
-
-function createApiFetch(behavior: ApiBehavior = {}) {
-  const state = { dashboardRequests: 0, productListRequests: 0 };
-  return vi.fn<typeof fetch>(async (input, init) => {
-    const requestUrl = String(input);
-    if (requestUrl === '/retailpulse-model.json') {
-      return new Response(JSON.stringify(behavior.model ?? contentModel), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-
-    const url = new URL(requestUrl);
-    const method = init?.method ?? 'GET';
-    if (method === 'POST' && behavior.ingestOutcomes) return scriptedIngest(behavior.ingestOutcomes.shift());
-    const route = mockApiRoutes.find((candidate) => candidate.method === method && candidate.matches(url));
-    return route ? route.respond({ url, behavior, state }) : errorResponse('NOT_FOUND', 404);
-  });
-}
-
-function installDownloadStubs(): () => void {
-  const createDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
-  const revokeDescriptor = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
-  Object.defineProperty(URL, 'createObjectURL', {
-    configurable: true,
-    value: vi.fn(() => 'blob:retailpulse-test'),
-  });
-  Object.defineProperty(URL, 'revokeObjectURL', {
-    configurable: true,
-    value: vi.fn(),
-  });
-  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-
-  return () => {
-    if (createDescriptor) {
-      Object.defineProperty(URL, 'createObjectURL', createDescriptor);
-    } else {
-      Reflect.deleteProperty(URL, 'createObjectURL');
-    }
-    if (revokeDescriptor) {
-      Object.defineProperty(URL, 'revokeObjectURL', revokeDescriptor);
-    } else {
-      Reflect.deleteProperty(URL, 'revokeObjectURL');
-    }
-  };
-}
+import { awaitingSource, contentModel, dashboard, model, staleSource, store } from './test/fixtures';
+import { createApiFetch, firstButton, ingestAttempts, installDownloadStubs } from './test/mock-api';
+import { renderSignedIn } from './test/sign-in';
 
 describe('RetailPulse workspace', () => {
   // The views are lazy chunks. A cold transform under coverage can exceed the 1 s `findBy` wait, which made
@@ -250,7 +29,7 @@ describe('RetailPulse workspace', () => {
   it('shows offline status and reloads read-only data after reconnection', async () => {
     const fetchMock = createApiFetch();
     vi.stubGlobal('fetch', fetchMock);
-    render(<App />);
+    await renderSignedIn();
 
     await screen.findByRole('heading', { name: 'Sales overview', level: 1 });
     const dashboardRequestsBefore = fetchMock.mock.calls.filter(([input]) =>
@@ -268,7 +47,11 @@ describe('RetailPulse workspace', () => {
       expect(dashboardRequestsAfter).toBe(dashboardRequestsBefore + 1);
     });
     expect(screen.queryByText(copy(model, 'offlineNotice'))).not.toBeInTheDocument();
-    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST' || init?.method === 'PATCH')).toBe(false);
+    // Signing in is the only write this flow makes; no data was changed.
+    const writes = fetchMock.mock.calls
+      .filter(([, init]) => init?.method === 'POST' || init?.method === 'PATCH' || init?.method === 'DELETE')
+      .map(([input]) => new URL(String(input), 'http://127.0.0.1').pathname);
+    expect(writes).toEqual([`${new URL(model.app.apiBaseUrl, 'http://127.0.0.1').pathname}/session`]);
   });
 
   it('loads metadata and moves between filtered reports and details', async () => {
@@ -276,7 +59,7 @@ describe('RetailPulse workspace', () => {
     const fetchMock = createApiFetch();
     vi.stubGlobal('fetch', fetchMock);
     window.localStorage.setItem(model.theme.storageKey, 'dark');
-    render(<App />);
+    await renderSignedIn();
 
     await screen.findByRole('heading', { name: 'Sales overview', level: 1 });
     // Store filter options now come from the API (D-16); wait for the store option it returns.
@@ -378,7 +161,7 @@ describe('RetailPulse workspace', () => {
     localizedModel.data.app.description = 'Suivi des performances par magasin.';
     localizedModel.messages.overviewTitle = 'Vue des ventes';
     vi.stubGlobal('fetch', createApiFetch({ model: localizedModel }));
-    render(<App />);
+    await renderSignedIn();
 
     await screen.findByRole('heading', { name: 'Vue des ventes', level: 1 });
     expect(document.title).toBe('RetailPulse | Intelligence commerciale');
@@ -393,7 +176,7 @@ describe('RetailPulse workspace', () => {
     const fetchMock = createApiFetch();
     vi.stubGlobal('fetch', fetchMock);
     const restoreDownloadStubs = installDownloadStubs();
-    render(<App />);
+    await renderSignedIn();
 
     await screen.findByRole('heading', { name: 'Sales overview', level: 1 });
     await user.click(screen.getByRole('button', { name: /^Alerts/ }));
@@ -441,7 +224,7 @@ describe('RetailPulse workspace', () => {
       failStoreDetail: true,
     });
     vi.stubGlobal('fetch', fetchMock);
-    render(<App />);
+    await renderSignedIn();
 
     expect(
       await screen.findByRole('heading', {
@@ -470,7 +253,7 @@ describe('RetailPulse workspace', () => {
         failProductDetail: true,
       }),
     );
-    render(<App />);
+    await renderSignedIn();
 
     await screen.findByRole('heading', { name: 'Sales overview', level: 1 });
     await user.click(screen.getByRole('button', { name: 'Products' }));
@@ -485,7 +268,7 @@ describe('RetailPulse workspace', () => {
     expect(screen.queryByText('private database details')).toBeNull();
   });
 
-  it('reports failed actions and failed model bootstrap', async () => {
+  it('reports failed actions', async () => {
     const user = userEvent.setup();
     vi.stubGlobal(
       'fetch',
@@ -495,7 +278,7 @@ describe('RetailPulse workspace', () => {
         failExport: true,
       }),
     );
-    const app = render(<App />);
+    await renderSignedIn();
 
     await screen.findByRole('heading', { name: 'Sales overview', level: 1 });
     await user.click(screen.getByRole('button', { name: /^Alerts/ }));
@@ -512,18 +295,12 @@ describe('RetailPulse workspace', () => {
     expect(screen.getByRole('button', { name: copy(model, 'ingestRetry') })).toBeEnabled();
     await user.click(screen.getByRole('button', { name: 'Export report' }));
     expect(await screen.findByText(copy(model, 'exportFailure'))).toBeVisible();
-
-    app.unmount();
-    vi.unstubAllGlobals();
-    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockRejectedValue(new Error('network detail')));
-    render(<App />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('CONTENT_MODEL_UNAVAILABLE');
   });
 
   it('shows the awaiting-first-sale state instead of zero figures on an empty install', async () => {
     const user = userEvent.setup();
     vi.stubGlobal('fetch', createApiFetch({ dashboard: { ...dashboard, source: awaitingSource } }));
-    render(<App />);
+    await renderSignedIn();
 
     const banner = await screen.findByRole('status', { name: copy(model, 'sourceTitle') });
     expect(within(banner).getByText(nestedCopy(model, 'sourceStates', 'awaiting_first_sale'))).toBeVisible();
@@ -550,7 +327,7 @@ describe('RetailPulse workspace', () => {
 
   it('keeps figures visible for a stale source and labels its cutoff and coverage', async () => {
     vi.stubGlobal('fetch', createApiFetch({ dashboard: { ...dashboard, source: staleSource } }));
-    render(<App />);
+    await renderSignedIn();
 
     const banner = await screen.findByRole('status', { name: copy(model, 'sourceTitle') });
     expect(within(banner).getByText(nestedCopy(model, 'sourceStates', 'stale'))).toBeVisible();
@@ -563,7 +340,7 @@ describe('RetailPulse workspace', () => {
     const user = userEvent.setup();
     const fetchMock = createApiFetch({ ingestOutcomes: ['network', 'server', 'ok', 'ok'] });
     vi.stubGlobal('fetch', fetchMock);
-    render(<App />);
+    await renderSignedIn();
     await screen.findByRole('heading', { name: 'Sales overview', level: 1 });
 
     await user.click(screen.getByRole('button', { name: copy(model, 'ingest') }));
@@ -590,7 +367,7 @@ describe('RetailPulse workspace', () => {
     const user = userEvent.setup();
     const fetchMock = createApiFetch({ ingestOutcomes: ['unreadable', 'ok'] });
     vi.stubGlobal('fetch', fetchMock);
-    render(<App />);
+    await renderSignedIn();
     await screen.findByRole('heading', { name: 'Sales overview', level: 1 });
 
     await user.click(screen.getByRole('button', { name: copy(model, 'ingest') }));
@@ -607,7 +384,7 @@ describe('RetailPulse workspace', () => {
     const user = userEvent.setup();
     const fetchMock = createApiFetch({ ingestOutcomes: ['disabled', 'ok'] });
     vi.stubGlobal('fetch', fetchMock);
-    render(<App />);
+    await renderSignedIn();
     await screen.findByRole('heading', { name: 'Sales overview', level: 1 });
 
     await user.click(screen.getByRole('button', { name: copy(model, 'ingest') }));
@@ -623,7 +400,7 @@ describe('RetailPulse workspace', () => {
 
   it('lists store filter options from the API rather than bundled model data', async () => {
     vi.stubGlobal('fetch', createApiFetch());
-    render(<App />);
+    await renderSignedIn();
 
     const storeFilter = await screen.findByRole('combobox', { name: 'Store' });
     await waitFor(() =>

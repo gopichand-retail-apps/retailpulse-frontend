@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
+import { openWorkspace, reloadAndSignIn, signIn } from './sign-in';
 
 const appTitle = 'Sales overview';
 const frontendPort = process.env.RETAILPULSE_FRONTEND_PORT ?? '5701';
@@ -8,9 +9,7 @@ const apiBaseUrl = `http://127.0.0.1:${apiPort}/api/v1`;
 const expectedDataMode = process.env.VITE_IS_MOCK === 'false' ? 'live' : 'mock';
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: appTitle, level: 1 })).toBeVisible();
-  await expect(page.locator('.app-shell')).toHaveAttribute('data-mode', expectedDataMode);
+  await openWorkspace(page, appTitle, expectedDataMode);
 });
 
 test('Flow 1: opens the analytics workspace with live report data', async ({ page }) => {
@@ -19,16 +18,36 @@ test('Flow 1: opens the analytics workspace with live report data', async ({ pag
   await expect(page.getByText('Connected').first()).toBeVisible();
 });
 
-test('localhost frontend origin can load the API-backed workspace', async ({ page }) => {
+test('localhost frontend origin can sign in and load the API-backed workspace', async ({ page }) => {
   await page.goto(`http://localhost:${frontendPort}/`);
+  const dashboardResponse = page.waitForResponse(
+    (response) => response.url().startsWith(apiBaseUrl) && response.url().includes('/dashboard'),
+  );
+  await signIn(page);
   await expect(page.getByRole('heading', { name: appTitle, level: 1 })).toBeVisible();
   await expect(page.getByText('Connected').first()).toBeVisible();
-  const dashboardStatus = await page.evaluate(async (url: string) => {
-    const response = await fetch(url);
-    return response.status;
-  }, `${apiBaseUrl}/dashboard?days=30`);
 
-  expect(dashboardStatus).toBe(200);
+  expect((await dashboardResponse).status()).toBe(200);
+});
+
+test('an unauthenticated request to the API is refused', async ({ request }) => {
+  const response = await request.get(`${apiBaseUrl}/dashboard?days=30`);
+
+  expect(response.status()).toBe(401);
+  expect((await response.json()).error.code).toBe('AUTH_REQUIRED');
+});
+
+test('a wrong passphrase stays on the sign-in screen, and signing out returns to it', async ({ page }) => {
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByLabel('Profile ID').fill('owner-demo');
+  await page.getByLabel('Passphrase').fill('definitely not the passphrase');
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByLabel('Passphrase')).toHaveValue('');
+  await expect(page.getByRole('heading', { name: appTitle, level: 1 })).toHaveCount(0);
+
+  await signIn(page);
+  await expect(page.getByRole('heading', { name: appTitle, level: 1 })).toBeVisible();
 });
 
 test('Flow 2: applies reporting-period, store, and category filters', async ({ page }) => {
@@ -100,26 +119,28 @@ test('Flow 9: changes and restores the selected appearance', async ({ page }) =>
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Dark mode', exact: true }).click();
   await expect(page.locator('.app-shell')).toHaveAttribute('data-theme', 'dark');
-  await page.reload();
+  await reloadAndSignIn(page);
   await expect(page.locator('.app-shell')).toHaveAttribute('data-theme', 'dark');
 });
 
 test('Flow 10: retries after an API failure and restores the workspace', async ({ page }) => {
-  let failOnce = true;
+  // Fail every dashboard read until the test lets it through. The dev build mounts the signed-in workspace twice
+  // (React StrictMode), so "fail once" would be spent on the discarded first mount.
+  let failing = true;
   await page.route('**/api/v1/dashboard**', async (route) => {
-    if (failOnce) {
-      failOnce = false;
+    if (failing) {
       await route.abort();
       return;
     }
     await route.continue();
   });
-  await page.reload();
+  await reloadAndSignIn(page);
   await expect(
     page.getByRole('heading', {
       name: 'Workspace content could not be loaded',
     }),
   ).toBeVisible();
+  failing = false;
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('heading', { name: appTitle, level: 1 })).toBeVisible();
   await expect(page.locator('.metric-card')).toHaveCount(4);
@@ -140,7 +161,7 @@ test('maps known API errors to model copy instead of backend messages', async ({
       }),
     });
   });
-  await page.reload();
+  await reloadAndSignIn(page);
   await expect(page.getByText('The requested resource was not found.', { exact: true })).toBeVisible();
   await expect(page.getByText(rawBackendMessage, { exact: true })).toHaveCount(0);
 });
@@ -160,7 +181,7 @@ test('uses generic model copy for unknown API error codes', async ({ page }) => 
       }),
     });
   });
-  await page.reload();
+  await reloadAndSignIn(page);
   await expect(
     page.getByText('The request could not be completed. Try again.', {
       exact: true,
@@ -261,4 +282,90 @@ test('RP-01 resize: the wide Products table sits in a labeled region that scroll
   for (let press = 0; press < 4; press += 1) await page.keyboard.press('ArrowRight');
   await expect.poll(() => region.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
   await expect.poll(() => documentFitsViewport(page)).toBe(true);
+});
+
+for (const width of [320, 768]) {
+  test(`RP-R3: the off-canvas drawer is keyboard-safe at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const drawer = page.locator('aside.sidebar');
+    const menu = page.getByRole('button', { name: 'Open navigation' });
+
+    // Closed: inert, so Tab from the menu button never lands on a link inside it.
+    await expect(drawer).toHaveAttribute('inert', '');
+    await menu.focus();
+    for (let press = 0; press < 3; press += 1) {
+      await page.keyboard.press('Tab');
+      expect(await page.evaluate(() => document.activeElement?.closest('aside.sidebar') !== null)).toBe(false);
+    }
+
+    // Opening with the keyboard moves focus into the drawer.
+    await menu.focus();
+    await page.keyboard.press('Enter');
+    await expect(drawer).not.toHaveAttribute('inert', '');
+    await expect(drawer.getByRole('button', { name: 'Overview', exact: true })).toBeFocused();
+
+    // Escape closes it and focus returns to the menu button.
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveAttribute('inert', '');
+    await expect(page.getByRole('button', { name: 'Open navigation' })).toBeFocused();
+
+    // The scrim closes it too, with the same focus return.
+    await page.getByRole('button', { name: 'Open navigation' }).click();
+    await expect(page.locator('.navigation-scrim')).toBeVisible();
+    await page.mouse.click(width - 4, 500);
+    await expect(drawer).toHaveAttribute('inert', '');
+    await expect(page.getByRole('button', { name: 'Open navigation' })).toBeFocused();
+  });
+}
+
+for (const width of [320, 768]) {
+  test(`RP-D1: keyboard focus stays inside the open drawer at ${width} px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const drawer = page.locator('aside.sidebar');
+    // With the page behind it inert, Tab past either end leaves the document for the browser's own controls
+    // (activeElement becomes the body). What must never happen is focus landing on the page behind or the scrim.
+    const focusOnPageBehind = () =>
+      page.evaluate(() => {
+        const active = document.activeElement;
+        return active !== null && active !== document.body && active.closest('aside.sidebar') === null;
+      });
+
+    await page.getByRole('button', { name: 'Open navigation' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(drawer.getByRole('button', { name: 'Overview', exact: true })).toBeFocused();
+
+    // Shift+Tab from the first drawer control, then Tab from the last, never reaches the page behind the scrim.
+    await page.keyboard.press('Shift+Tab');
+    expect(await focusOnPageBehind()).toBe(false);
+    const signOut = drawer.getByRole('button', { name: 'Sign out' });
+    await signOut.focus();
+    await expect(signOut).toBeFocused();
+    await page.keyboard.press('Tab');
+    expect(await focusOnPageBehind()).toBe(false);
+    for (let press = 0; press < 12; press += 1) {
+      await page.keyboard.press('Tab');
+      expect(await focusOnPageBehind()).toBe(false);
+    }
+
+    // Escape still closes it and returns focus to the menu button; the page is interactive again.
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveAttribute('inert', '');
+    await expect(page.getByRole('button', { name: 'Open navigation' })).toBeFocused();
+    await expect(page.locator('.workspace-main')).not.toHaveAttribute('inert');
+  });
+}
+
+test('RP-R4: an unavailable content model falls back to the bundled copy with a retry', async ({ page }) => {
+  await page.route('**/retailpulse-model.json', (route) => route.abort());
+  await page.reload();
+
+  await expect(page.getByRole('heading', { name: 'Sign in to RetailPulse', level: 1 })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'built-in text' })).toBeVisible();
+  await expect(page.getByText('CONTENT_MODEL_UNAVAILABLE')).toHaveCount(0);
+
+  await page.unroute('**/retailpulse-model.json');
+  await page.getByRole('button', { name: 'Retry', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'built-in text' })).toHaveCount(0);
+  await signIn(page);
+  await expect(page.getByRole('heading', { name: appTitle, level: 1 })).toBeVisible();
 });

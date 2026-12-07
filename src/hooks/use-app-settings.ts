@@ -1,10 +1,13 @@
-import { useEffect, useState } from 'react';
-import { loadModel } from '../lib/api';
+import { useCallback, useEffect, useState } from 'react';
+import { loadBundledModel, loadModel } from '../lib/api';
 import type { PublicModel, ThemeMode } from '../lib/types';
 
 interface AppSettings {
   model: PublicModel | null;
-  bootstrapFailed: boolean;
+  /** True while the screen runs on the copy bundled with the build because the fetched model failed to load. */
+  usingBundledModel: boolean;
+  retryingModel: boolean;
+  retryModel: () => void;
   offline: boolean;
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
@@ -12,27 +15,40 @@ interface AppSettings {
 
 export function useAppSettings(): AppSettings {
   const [model, setModel] = useState<PublicModel | null>(null);
-  const [bootstrapFailed, setBootstrapFailed] = useState(false);
+  const [usingBundledModel, setUsingBundledModel] = useState(false);
+  const [retryingModel, setRetryingModel] = useState(false);
   const [offline, setOffline] = useState(() => !navigator.onLine);
   const [theme, setTheme] = useState<ThemeMode>('light');
+
+  const applyModel = useCallback((nextModel: PublicModel, bundled: boolean) => {
+    setModel(nextModel);
+    setUsingBundledModel(bundled);
+    const storedTheme = window.localStorage.getItem(nextModel.theme.storageKey);
+    setTheme(storedTheme === 'dark' || storedTheme === 'light' ? storedTheme : nextModel.theme.default);
+    document.title = `${nextModel.app.name} | ${nextModel.app.descriptor}`;
+    document.documentElement.lang = nextModel.app.locale.split('-')[0];
+    setDocumentDescription(nextModel.app.description);
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     void loadModel(controller.signal)
       .then((loadedModel) => {
-        if (controller.signal.aborted) return;
-        setModel(loadedModel);
-        const storedTheme = window.localStorage.getItem(loadedModel.theme.storageKey);
-        setTheme(storedTheme === 'dark' || storedTheme === 'light' ? storedTheme : loadedModel.theme.default);
-        document.title = `${loadedModel.app.name} | ${loadedModel.app.descriptor}`;
-        document.documentElement.lang = loadedModel.app.locale.split('-')[0];
-        setDocumentDescription(loadedModel.app.description);
+        if (!controller.signal.aborted) applyModel(loadedModel, false);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setBootstrapFailed(true);
+        if (!controller.signal.aborted) applyModel(loadBundledModel(), true);
       });
     return () => controller.abort();
-  }, []);
+  }, [applyModel]);
+
+  const retryModel = useCallback(() => {
+    setRetryingModel(true);
+    void loadModel()
+      .then((loadedModel) => applyModel(loadedModel, false))
+      .catch(() => {})
+      .finally(() => setRetryingModel(false));
+  }, [applyModel]);
 
   useEffect(() => {
     const handleOffline = () => setOffline(true);
@@ -49,7 +65,7 @@ export function useAppSettings(): AppSettings {
     if (model) window.localStorage.setItem(model.theme.storageKey, theme);
   }, [model, theme]);
 
-  return { model, bootstrapFailed, offline, theme, setTheme };
+  return { model, usingBundledModel, retryingModel, retryModel, offline, theme, setTheme };
 }
 
 function setDocumentDescription(value: string) {

@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
+import { openWorkspace } from './sign-in';
 
 // Runs only through playwright.empty.config.ts, against an API started with the default (empty) profile.
 const apiPort = process.env.RETAILPULSE_API_PORT ?? '5702';
@@ -13,9 +14,7 @@ function documentFitsViewport(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Sales overview', level: 1 })).toBeVisible();
-  await expect(page.locator('.app-shell')).toHaveAttribute('data-mode', expectedDataMode);
+  await openWorkspace(page, 'Sales overview', expectedDataMode);
 });
 
 test('RP-01 empty install: the overview awaits its first sale instead of showing zeros', async ({ page }) => {
@@ -53,8 +52,14 @@ test('RP-01 empty install: the export carries the source state and no zero-fille
 });
 
 test('RP-01 empty install: the API refuses to invent sample sales', async ({ request }) => {
+  const session = await request.post(`${apiBaseUrl}/session`, {
+    data: { profileId: 'owner-demo', passphrase: process.env.RETAILPULSE_DEMO_PASSPHRASE },
+  });
+  expect(session.status()).toBe(201);
+  const { accessToken } = (await session.json()).data;
+
   const response = await request.post(`${apiBaseUrl}/sales/ingest`, {
-    headers: { 'Idempotency-Key': 'e2e-empty-install-0001' },
+    headers: { 'Idempotency-Key': 'e2e-empty-install-0001', Authorization: `Bearer ${accessToken}` },
   });
 
   expect(response.status()).toBe(409);
@@ -75,4 +80,18 @@ test('RP-01 empty install: at 320 px the awaiting state fits and its action work
   await expect(page.getByRole('heading', { name: 'Sales source', level: 2 })).toBeVisible();
   await expect(page.getByText('Disabled: no producer is available yet')).toBeVisible();
   await expect.poll(() => documentFitsViewport(page)).toBe(true);
+});
+
+test('RP-03 empty install: with no profiles the screen says so and names the command to run', async ({ page }) => {
+  // The API in this suite has one profile, so the health reply is replaced to show the no-profiles state.
+  await page.route('**/api/v1/health', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, data: { ...body.data, profilesConfigured: false } } });
+  });
+  await page.goto('/');
+
+  await expect(page.getByRole('heading', { name: 'No profiles are set up yet', level: 1 })).toBeVisible();
+  await expect(page.locator('code')).toContainText('profile:create');
+  await expect(page.getByLabel('Passphrase')).toHaveCount(0);
 });

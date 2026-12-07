@@ -33,7 +33,8 @@ const productSchema = z
     category: z.string(),
     unitPriceCents: z.number(),
     unitCostCents: z.number(),
-    stockOnHand: z.number(),
+    // Null when the signed-in role is not allowed to see stock (RP-03). A missing key is still refused.
+    stockOnHand: z.number().nullable(),
     displayOrder: z.number().optional(),
   })
   .extend(metricSchema.shape);
@@ -42,9 +43,7 @@ const sourceSchema = z.object({
   profile: z.enum(['empty', 'demo']),
   connection: z.enum(['fixture', 'none']),
   state: z.enum(['awaiting_first_sale', 'empty_period', 'current', 'stale', 'missing']),
-  // Explicit guard: tsconfig.app.json does not enable strictNullChecks, under which zod infers `.nullable()`
-  // keys as optional. A missing key still fails this check at runtime.
-  cutoffAt: z.custom<string | null>((value) => value === null || typeof value === 'string'),
+  cutoffAt: z.string().nullable(),
   coverage: z.object({
     daysWithSales: z.number().int().nonnegative(),
     daysInPeriod: z.number().int().positive(),
@@ -72,6 +71,32 @@ export const dashboardSchema = z.object({
       unitsSold: z.number(),
     }),
   ),
+});
+
+const subjectSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  role: z.enum(['owner', 'manager']),
+  storeIds: z.array(z.string()),
+  capabilities: z.object({ stock: z.boolean(), alertEdit: z.boolean(), ingest: z.boolean() }),
+});
+
+const sessionTimesSchema = { expiresAt: z.string(), idleExpiresAt: z.string() };
+
+export const signInResultSchema = z.object({
+  accessToken: z.string().regex(/^[\w-]{43}$/),
+  ...sessionTimesSchema,
+  subject: subjectSchema,
+});
+
+export const meSchema = z.object({ subject: subjectSchema, ...sessionTimesSchema });
+
+export const healthSchema = z.object({
+  status: z.string(),
+  service: z.string(),
+  storage: z.string(),
+  application: z.string(),
+  profilesConfigured: z.boolean(),
 });
 
 export const alertSchema = z.object({

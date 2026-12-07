@@ -255,6 +255,30 @@ describe('RetailPulse view components', () => {
     expect(within(row).getByText('$1.3K')).toBeVisible();
   });
 
+  it('says stock is hidden for this role instead of showing a number, and offers no stock sort', () => {
+    const hidden = { ...product, stockOnHand: null };
+    render(
+      <ProductsView
+        model={model}
+        figures={allFigures}
+        stockVisible={false}
+        products={[hidden]}
+        selectedProduct={null}
+        search=""
+        sort="revenue"
+        onSearch={vi.fn()}
+        onSort={vi.fn()}
+        onOpenProduct={vi.fn()}
+        onBack={vi.fn()}
+      />,
+    );
+    const row = screen.getByRole('row', { name: /Everyday Canvas Tote/ });
+
+    expect(within(row).getByText(copy(model, 'stockHiddenForRole'))).toBeVisible();
+    expect(screen.queryByRole('option', { name: copy(model, 'sortStock') })).toBeNull();
+    expect(screen.getByRole('option', { name: copy(model, 'sortRevenue') })).toBeVisible();
+  });
+
   it('shows unavailable product detail figures before the first sale', () => {
     render(
       <ProductsView
@@ -274,6 +298,26 @@ describe('RetailPulse view components', () => {
     expect(screen.getByRole('heading', { name: product.name, level: 2 })).toBeVisible();
     expect(screen.getAllByText(copy(model, 'notAvailable')).length).toBeGreaterThanOrEqual(5);
     expect(screen.queryByText('$1.3K')).toBeNull();
+  });
+
+  it('shows alerts read-only for a role that may not change them', () => {
+    render(
+      <AlertsView
+        model={model}
+        inputAvailable
+        readOnly
+        alerts={[alert]}
+        savingId={null}
+        error={null}
+        onSave={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(copy(model, 'alertsReadOnly'))).toBeVisible();
+    expect(screen.getByLabelText(new RegExp(copy(model, 'alertThreshold')))).toBeDisabled();
+    expect(screen.getByRole('checkbox')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: new RegExp(copy(model, 'saveAlert')) })).toBeNull();
+    expect(screen.getByText(alert.title)).toBeVisible();
   });
 
   it('marks alerts as awaiting data instead of within range when there is no input', () => {

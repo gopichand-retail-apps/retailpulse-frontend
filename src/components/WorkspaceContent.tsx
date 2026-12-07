@@ -11,6 +11,7 @@ import type {
   PublicModel,
   StoreDetail,
   StoreSummary,
+  Subject,
   WorkspaceView,
 } from '../lib/types';
 
@@ -25,6 +26,7 @@ const salesOnlyViews: readonly WorkspaceView[] = ['overview', 'revenue', 'stores
 
 interface WorkspaceContentProps {
   model: PublicModel;
+  subject: Subject;
   activeView: WorkspaceView;
   dashboard: DashboardData | null;
   theme: 'light' | 'dark';
@@ -133,6 +135,7 @@ function ActiveView(props: ActiveViewProps) {
         <ProductsView
           model={model}
           figures={figures}
+          stockVisible={props.subject.capabilities.stock}
           products={props.products}
           selectedProduct={props.selectedProduct}
           search={props.search}
@@ -148,6 +151,7 @@ function ActiveView(props: ActiveViewProps) {
         <AlertsView
           model={model}
           inputAvailable={figures.sales}
+          readOnly={!props.subject.capabilities.alertEdit}
           alerts={props.alerts}
           savingId={props.savingAlertId}
           error={props.alertError}

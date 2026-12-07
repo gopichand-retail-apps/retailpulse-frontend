@@ -9,12 +9,22 @@ interface AlertsViewProps {
   /** False until the install has a committed sale: alert values then have no input to judge. */
   inputAvailable: boolean;
   alerts: AlertRule[];
+  /** True for a role that may read alert rules but not change them. */
+  readOnly?: boolean;
   savingId: string | null;
   error: string | null;
   onSave: (id: string, changes: { threshold: number; enabled: boolean }) => void;
 }
 
-export function AlertsView({ model, inputAvailable, alerts, savingId, error, onSave }: AlertsViewProps) {
+export function AlertsView({
+  model,
+  inputAvailable,
+  alerts,
+  readOnly = false,
+  savingId,
+  error,
+  onSave,
+}: AlertsViewProps) {
   return (
     <div className="view-stack">
       <section className="alert-summary">
@@ -29,7 +39,7 @@ export function AlertsView({ model, inputAvailable, alerts, savingId, error, onS
           <strong>{quantity(model, alerts.filter((alert) => alert.enabled).length)}</strong>
           <span>{copy(model, 'alertEnabled')}</span>
         </div>
-        <p>{copy(model, 'alertsDescription')}</p>
+        <p>{copy(model, readOnly ? 'alertsReadOnly' : 'alertsDescription')}</p>
       </section>
       {error ? (
         <p className="inline-error" role="alert">
@@ -43,6 +53,7 @@ export function AlertsView({ model, inputAvailable, alerts, savingId, error, onS
             model={model}
             alert={alert}
             inputAvailable={inputAvailable}
+            readOnly={readOnly}
             saving={savingId === alert.id}
             onSave={onSave}
           />
@@ -56,12 +67,14 @@ function AlertEditor({
   model,
   alert,
   inputAvailable,
+  readOnly,
   saving,
   onSave,
 }: {
   model: PublicModel;
   alert: AlertRule;
   inputAvailable: boolean;
+  readOnly: boolean;
   saving: boolean;
   onSave: AlertsViewProps['onSave'];
 }) {
@@ -104,24 +117,32 @@ function AlertEditor({
               type="number"
               step="any"
               value={threshold}
+              disabled={readOnly}
               onChange={(event) => setThreshold(event.target.value)}
             />
           </span>
           <small>{thresholdLabel}</small>
         </label>
         <label className="switch-control">
-          <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+          <input
+            type="checkbox"
+            checked={enabled}
+            disabled={readOnly}
+            onChange={(event) => setEnabled(event.target.checked)}
+          />
           <span className="switch-track" aria-hidden="true" />
           <span>{enabled ? copy(model, 'enabledStatus') : copy(model, 'disabledStatus')}</span>
         </label>
-        <button
-          type="submit"
-          className="button button-secondary"
-          disabled={!valid || saving}
-          aria-label={`${copy(model, 'saveAlert')}: ${alert.title}`}
-        >
-          {saving ? copy(model, 'saving') : copy(model, 'saveAlert')}
-        </button>
+        {readOnly ? null : (
+          <button
+            type="submit"
+            className="button button-secondary"
+            disabled={!valid || saving}
+            aria-label={`${copy(model, 'saveAlert')}: ${alert.title}`}
+          >
+            {saving ? copy(model, 'saving') : copy(model, 'saveAlert')}
+          </button>
+        )}
       </div>
     </form>
   );

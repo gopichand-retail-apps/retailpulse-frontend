@@ -6,6 +6,8 @@ import { UnavailableValue } from './SourceStatus';
 interface ProductsViewProps {
   model: PublicModel;
   figures: FigureAvailability;
+  /** False when the signed-in role is not allowed stock figures; the API then sends null. */
+  stockVisible?: boolean;
   products: ProductSummary[];
   selectedProduct: ProductSummary | null;
   search: string;
@@ -19,6 +21,7 @@ interface ProductsViewProps {
 export function ProductsView({
   model,
   figures,
+  stockVisible = true,
   products,
   selectedProduct,
   search,
@@ -64,7 +67,7 @@ export function ProductsView({
             <option value="revenue">{copy(model, 'sortRevenue')}</option>
             <option value="units">{copy(model, 'sortUnits')}</option>
             <option value="name">{copy(model, 'sortName')}</option>
-            <option value="stock">{copy(model, 'sortStock')}</option>
+            {stockVisible ? <option value="stock">{copy(model, 'sortStock')}</option> : null}
           </select>
         </label>
       </div>
@@ -112,7 +115,7 @@ export function ProductsView({
                     <Figure model={model} available={figures.sales} value={percentage(model, product.grossMarginPct)} />
                   </td>
                   <td>
-                    <Figure model={model} available={figures.stock} value={quantity(model, product.stockOnHand)} />
+                    <StockFigure model={model} available={figures.stock} stockOnHand={product.stockOnHand} />
                   </td>
                   <td>
                     <button
@@ -137,6 +140,19 @@ export function ProductsView({
 
 function Figure({ model, available, value }: { model: PublicModel; available: boolean; value: string }) {
   return available ? <>{value}</> : <UnavailableValue model={model} />;
+}
+
+function StockFigure({
+  model,
+  available,
+  stockOnHand,
+}: {
+  model: PublicModel;
+  available: boolean;
+  stockOnHand: number | null;
+}) {
+  if (stockOnHand === null) return <>{copy(model, 'stockHiddenForRole')}</>;
+  return <Figure model={model} available={available} value={quantity(model, stockOnHand)} />;
 }
 
 function ProductDetailView({
@@ -193,7 +209,7 @@ function ProductDetailView({
         <div>
           <span>{copy(model, 'stockOnHand')}</span>
           <strong>
-            <Figure model={model} available={figures.stock} value={quantity(model, product.stockOnHand)} />
+            <StockFigure model={model} available={figures.stock} stockOnHand={product.stockOnHand} />
           </strong>
         </div>
       </section>

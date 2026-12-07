@@ -1,0 +1,77 @@
+/* Sign-in screen (RP-03). Loaded right after App.css, in the same cascade position. */
+.app-shell.sign-in-shell {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 24px 16px;
+}
+
+.sign-in-panel {
+  display: grid;
+  gap: 14px;
+  width: min(100%, 420px);
+  padding: 28px 26px 26px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.sign-in-brand {
+  padding-bottom: 6px;
+}
+
+.sign-in-panel h1 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.25;
+}
+
+.sign-in-panel p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.sign-in-form {
+  display: grid;
+  gap: 14px;
+}
+
+.sign-in-form .filter-control {
+  flex: none;
+}
+
+.sign-in-form input {
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  color: var(--text);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  font-size: 14px;
+}
+
+.sign-in-form .button {
+  justify-content: center;
+}
+
+.sign-in-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sign-in-command {
+  margin: 0;
+  padding: 11px 13px;
+  overflow-x: auto;
+  color: var(--text);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  font-size: 13px;
+}
+
+.sign-in-note {
+  font-size: 12px;
+}
