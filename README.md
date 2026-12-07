@@ -81,6 +81,8 @@ If `/retailpulse-model.json` cannot be fetched (network error, 5xx, not JSON, or
 
 Keyboard: in the narrow layout the closed navigation drawer is inert; opening moves focus into it and makes the rest of the workspace inert, so Tab and Shift+Tab cannot reach the page behind it (past either end focus leaves the document for the browser's own controls); Escape, the scrim (pointer only) or choosing a destination close it and return focus to the menu button. The wide layout is unchanged.
 
+Styles: `src/App.css` is the main hand-authored stylesheet; the sign-in screen (`src/sign-in.css`) and the drawer-footer sign-out control (`src/navigation-drawer.css`) are separate files imported right after it, so the cascade is unchanged. Why `App.css` stays one large file is recorded in `docs/architecture.md`.
+
 ## Contract and Limitations
 
 Visible copy and seeded display labels come from `public/retailpulse-model.json`, validated against the shared `version`/`appId`/`locale`/`messages`/`data` envelope. API requests use `/api/v1`; the API owns business metrics, persistence, sign-in and authorization. Data is synthetic. Sign-in and scope are a local control; there is no TLS, external identity provider or password reset.

@@ -6,6 +6,8 @@ import { useAppSettings } from './hooks/use-app-settings';
 import { useSession } from './hooks/use-session';
 import { useWorkspaceView } from './hooks/use-workspace-view';
 import './App.css';
+import './navigation-drawer.css';
+import './sign-in.css';
 
 function App() {
   const { model, usingBundledModel, retryingModel, retryModel, offline, theme, setTheme } = useAppSettings();
