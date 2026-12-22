@@ -57,6 +57,20 @@ test('Flow 2: applies reporting-period, store, and category filters', async ({ p
   await page.getByLabel('Reporting period').selectOption('7d');
   expect((await dashboardResponse).status()).toBe(200);
 
+  const { metrics } = (await (await dashboardResponse).json()).data;
+  const formatter = new Intl.NumberFormat((await page.locator('html').getAttribute('lang')) || 'en-US', {
+    maximumFractionDigits: 1,
+    signDisplay: 'always',
+  });
+  const changes = [
+    metrics.revenueChangePct,
+    metrics.transactionsChangePct,
+    metrics.unitsChangePct,
+    metrics.averageBasketChangePct,
+  ];
+  await expect(page.locator('.metric-change span:first-of-type')).toHaveText(
+    changes.map((value) => formatter.format(value) + '%'),
+  );
   const storeFilter = page.getByRole('combobox', {
     name: 'Store',
     exact: true,

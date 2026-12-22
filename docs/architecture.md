@@ -574,3 +574,7 @@ external deployment, not as claims of completed work.
 Start with [README.md](../README.md) and this guide. The companion repository is [retailpulse-backend](https://github.com/gopichand-retail-apps/retailpulse-backend); clone the pair as siblings when using the existing local integration/model contract. This guide is inside the current repository and does not depend on a parent-folder architecture file to exist.
 
 Update this guide when owned source, routes, persistence, identity, UI states, egress, or deployment behavior changes. Coordinate public contract changes with the companion repository and tests. Preserve existing data, run isolated checks with synthetic records, record failures, and review release and infrastructure changes before publication.
+
+## Overview changes
+
+Transactions and basket used the units percentage. Each card now selects its own metric before applying the shared format and direction thresholds.

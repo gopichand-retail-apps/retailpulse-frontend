@@ -338,3 +338,34 @@ describe('RetailPulse view components', () => {
     expect(screen.getByText(copy(model, 'notAvailable'))).toBeInTheDocument();
   });
 });
+
+it('binds each metric to its own signed trend, icon and style', () => {
+  const data = {
+    ...metrics,
+    revenueChangePct: 12.34,
+    transactionsChangePct: -2.1,
+    unitsChangePct: 0,
+    averageBasketChangePct: 4.8,
+  };
+  const { container } = render(
+    <>
+      {(['revenue', 'transactions', 'units', 'basket'] as const).map((metric) => (
+        <MetricCard key={metric} model={model} metric={metric} metrics={data} icon={CircleDollarSign} />
+      ))}
+    </>,
+  );
+  const trends = Array.from(container.querySelectorAll('.metric-change'));
+  expect(trends.map((el) => el.querySelector('span')?.textContent)).toEqual(['+12.3%', '-2.1%', '+0%', '+4.8%']);
+  expect(trends.map((el) => el.className)).toEqual([
+    'metric-change is-positive',
+    'metric-change is-negative',
+    'metric-change',
+    'metric-change is-positive',
+  ]);
+  expect(trends.map((el) => el.querySelector('svg')?.classList.item(1))).toEqual([
+    'lucide-arrow-up-right',
+    'lucide-arrow-down-right',
+    'lucide-minus',
+    'lucide-arrow-up-right',
+  ]);
+});

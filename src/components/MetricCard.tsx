@@ -17,7 +17,12 @@ export function MetricCard({ model, metric, metrics, icon: Icon }: MetricCardPro
     units: quantity(model, metrics.unitsSold),
     basket: compactCurrency(model, metrics.averageBasketCents),
   }[metric];
-  const change = metric === 'revenue' ? metrics.revenueChangePct : metrics.unitsChangePct;
+  const change = {
+    revenue: metrics.revenueChangePct,
+    transactions: metrics.transactionsChangePct,
+    units: metrics.unitsChangePct,
+    basket: metrics.averageBasketChangePct,
+  }[metric];
   const TrendIcon = change > 0.05 ? ArrowUpRight : change < -0.05 ? ArrowDownRight : Minus;
   const changeClass =
     change > 0.05 ? 'metric-change is-positive' : change < -0.05 ? 'metric-change is-negative' : 'metric-change';
