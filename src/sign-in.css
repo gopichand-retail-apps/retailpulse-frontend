@@ -13,7 +13,10 @@
   padding: 28px 26px 26px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 20px;
+  box-shadow:
+    0 2px 4px rgb(18 37 66 / 4%),
+    0 10px 28px rgb(18 37 66 / 4%);
 }
 
 .sign-in-brand {
