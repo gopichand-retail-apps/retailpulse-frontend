@@ -11,7 +11,7 @@ export function nestedCopy(model: PublicModel, section: string, key: string): st
   if (typeof values !== 'object' || values === null || !(key in values)) {
     throw new TypeError(`The content model is missing "${section}.${key}".`);
   }
-  const value = values[key];
+  const value = (values as Record<string, unknown>)[key];
   if (typeof value !== 'string') throw new TypeError(`The content value "${section}.${key}" is invalid.`);
   return value;
 }

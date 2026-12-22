@@ -1,6 +1,6 @@
 # APP-07 RetailPulse - Agent Instructions
 
-This repository owns the RetailPulse frontend. Before changes, read `~/Downloads/PORTFOLIO_COMPLETE_AGENT_PLAYBOOK.md` and `~/Downloads/APP-07_RETAILPULSE.md`; those are the full architecture, UX, security, and delivery requirements.
+This repository owns the RetailPulse frontend. Before changes, read `README.md` and `docs/architecture.md`; they hold the architecture, UX, security, and delivery requirements for this repository.
 
 ## Mandatory Content Model and Product UI
 - All user-facing copy and synthetic display content must come from `public/retailpulse-model.json`, using the strict `version`, `appId`, `locale`, `messages`, and `data` envelope. Validate it with Zod, fetch with `cache: "no-store"`, verify the app ID, and set document language/title/description from the model.

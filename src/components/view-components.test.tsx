@@ -255,6 +255,30 @@ describe('RetailPulse view components', () => {
     expect(within(row).getByText('$1.3K')).toBeVisible();
   });
 
+  it('says stock is hidden for this role instead of showing a number, and offers no stock sort', () => {
+    const hidden = { ...product, stockOnHand: null };
+    render(
+      <ProductsView
+        model={model}
+        figures={allFigures}
+        stockVisible={false}
+        products={[hidden]}
+        selectedProduct={null}
+        search=""
+        sort="revenue"
+        onSearch={vi.fn()}
+        onSort={vi.fn()}
+        onOpenProduct={vi.fn()}
+        onBack={vi.fn()}
+      />,
+    );
+    const row = screen.getByRole('row', { name: /Everyday Canvas Tote/ });
+
+    expect(within(row).getByText(copy(model, 'stockHiddenForRole'))).toBeVisible();
+    expect(screen.queryByRole('option', { name: copy(model, 'sortStock') })).toBeNull();
+    expect(screen.getByRole('option', { name: copy(model, 'sortRevenue') })).toBeVisible();
+  });
+
   it('shows unavailable product detail figures before the first sale', () => {
     render(
       <ProductsView
@@ -276,6 +300,26 @@ describe('RetailPulse view components', () => {
     expect(screen.queryByText('$1.3K')).toBeNull();
   });
 
+  it('shows alerts read-only for a role that may not change them', () => {
+    render(
+      <AlertsView
+        model={model}
+        inputAvailable
+        readOnly
+        alerts={[alert]}
+        savingId={null}
+        error={null}
+        onSave={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(copy(model, 'alertsReadOnly'))).toBeVisible();
+    expect(screen.getByLabelText(new RegExp(copy(model, 'alertThreshold')))).toBeDisabled();
+    expect(screen.getByRole('checkbox')).toBeDisabled();
+    expect(screen.queryByRole('button', { name: new RegExp(copy(model, 'saveAlert')) })).toBeNull();
+    expect(screen.getByText(alert.title)).toBeVisible();
+  });
+
   it('marks alerts as awaiting data instead of within range when there is no input', () => {
     render(
       <AlertsView
@@ -293,4 +337,35 @@ describe('RetailPulse view components', () => {
     expect(document.querySelector('.alert-editor .status-pill.is-high')).toBeNull();
     expect(screen.getByText(copy(model, 'notAvailable'))).toBeInTheDocument();
   });
+});
+
+it('binds each metric to its own signed trend, icon and style', () => {
+  const data = {
+    ...metrics,
+    revenueChangePct: 12.34,
+    transactionsChangePct: -2.1,
+    unitsChangePct: 0,
+    averageBasketChangePct: 4.8,
+  };
+  const { container } = render(
+    <>
+      {(['revenue', 'transactions', 'units', 'basket'] as const).map((metric) => (
+        <MetricCard key={metric} model={model} metric={metric} metrics={data} icon={CircleDollarSign} />
+      ))}
+    </>,
+  );
+  const trends = Array.from(container.querySelectorAll('.metric-change'));
+  expect(trends.map((el) => el.querySelector('span')?.textContent)).toEqual(['+12.3%', '-2.1%', '+0%', '+4.8%']);
+  expect(trends.map((el) => el.className)).toEqual([
+    'metric-change is-positive',
+    'metric-change is-negative',
+    'metric-change',
+    'metric-change is-positive',
+  ]);
+  expect(trends.map((el) => el.querySelector('svg')?.classList.item(1))).toEqual([
+    'lucide-arrow-up-right',
+    'lucide-arrow-down-right',
+    'lucide-minus',
+    'lucide-arrow-up-right',
+  ]);
 });

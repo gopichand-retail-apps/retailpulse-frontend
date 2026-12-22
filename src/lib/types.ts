@@ -133,7 +133,8 @@ export interface ProductSummary extends MetricSummary {
   category: string;
   unitPriceCents: number;
   unitCostCents: number;
-  stockOnHand: number;
+  /** Null when the signed-in role may not see stock. */
+  stockOnHand: number | null;
   displayOrder?: number;
 }
 
@@ -188,3 +189,18 @@ export interface ActivityEvent {
 
 export type ThemeMode = 'light' | 'dark';
 export type WorkspaceView = 'overview' | 'revenue' | 'stores' | 'products' | 'alerts' | 'settings';
+
+export interface Capabilities {
+  stock: boolean;
+  alertEdit: boolean;
+  ingest: boolean;
+}
+
+/** Who is signed in, as the server reports it (GET /me). Never model copy. */
+export interface Subject {
+  id: string;
+  name: string;
+  role: 'owner' | 'manager';
+  storeIds: string[];
+  capabilities: Capabilities;
+}

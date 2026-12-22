@@ -13,7 +13,14 @@ export default defineConfig({
   testDir: './e2e',
   testMatch: '**/*.empty.ts',
   webServer: servers.map((server, index) =>
-    // Index 0 is the API in playwright.config.ts. An empty value means "not set", so the default profile applies.
-    index === 0 ? { ...server, env: { ...server.env, RETAILPULSE_PROFILE: '' } } : server,
+    // Index 0 is the API in playwright.config.ts. It runs through a wrapper that keeps the default profile (no
+    // demo data) and creates one owner profile through `profile:create`, so the empty install can be signed in to.
+    index === 0
+      ? {
+          ...server,
+          command: 'node ../retailpulse-frontend/scripts/e2e-empty-api.mjs',
+          env: { ...server.env, RETAILPULSE_PROFILE: '' },
+        }
+      : server,
   ),
 });

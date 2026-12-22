@@ -1,0 +1,12 @@
+/* Navigation drawer footer controls added with sign-in (RP-03). Loaded right after App.css, in the same cascade position. */
+.sign-out-button {
+  width: 32px;
+  height: 32px;
+  color: #bdd0c5 !important;
+}
+
+.sign-out-button:hover:not(:disabled) {
+  color: #f3f6f3 !important;
+  background: rgba(236, 246, 239, 0.12);
+  border-color: rgba(236, 246, 239, 0.2);
+}
