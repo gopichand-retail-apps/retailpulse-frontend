@@ -110,7 +110,14 @@ describe('RetailPulse workspace', () => {
     await user.click(screen.getByRole('button', { name: 'View all products' }));
     await screen.findByRole('heading', { name: 'Product performance', level: 1 });
     await user.click(screen.getByRole('button', { name: 'Overview' }));
+  });
 
+  it('filters dashboard data and opens store and product details from reports', async () => {
+    const user = userEvent.setup();
+    const fetchMock = createApiFetch();
+    vi.stubGlobal('fetch', fetchMock);
+    await renderSignedIn();
+    await screen.findByRole('option', { name: 'Harbor & Pine' });
     await user.selectOptions(screen.getByRole('combobox', { name: 'Reporting period' }), '7d');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Store' }), store.id);
     await user.selectOptions(screen.getByRole('combobox', { name: 'Category' }), 'apparel');
